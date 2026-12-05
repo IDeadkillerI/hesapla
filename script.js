@@ -2060,7 +2060,7 @@ function filamentPricePoints() {
     .sort((a,b)=>String(a.date).localeCompare(String(b.date)));
 }
 function renderInventory() {
-  if (!$('stockRows')) return;
+  if (!$('colorStockRows')) return;
   const x = params();
   const stock = stockCalc(x);
   // --- Stok kartları ---
@@ -2123,23 +2123,6 @@ function renderInventory() {
   if (!alerts.length) alerts.push(['ok','Stok, mevcut üretim planını karşılamaya yeterli görünüyor.']);
   $('stockAlerts').innerHTML = alerts.map(([type,text])=>`<div class="alert-item ${type}"><span class="alert-dot"></span><p>${esc(text)}</p></div>`).join('');
 
-  // --- Ürünlere göre stok tablosu ---
-  $('stockRows').innerHTML = stock.items.map(item=>{
-    const chips = item.colored
-      ? `<div class="color-chip-list">${item.colorUse.map(color=>`<span class="color-chip"><i style="background:${colorSwatch(color.name)}"></i>${esc(color.name)} <small>${fmt(color.gramsPerUnit,1)} g</small></span>`).join('')}</div>`
-      : '<span class="muted-chip">Genel stok</span>';
-    return `<tr>
-      <td>${esc(item.p.name || 'İsimsiz ürün')}</td>
-      <td>${chips}</td>
-      <td>${fmt(item.gpu)} g</td>
-      <td>${fmt(item.effGpu)} g</td>
-      <td>${fmt(item.qty,0)}</td>
-      <td class="${item.shortfall>0?'stock-short':'stock-ok'}">${fmt(item.producible,0)} adet</td>
-      <td>${fmt(item.plannedKg,2)} kg</td>
-      <td>${!item.colored ? '<span class="status-pill neutral">Renk tanımlanmadı</span>' : item.gpu<=0 ? '<span class="status-pill neutral">Gram girilmedi</span>' : item.shortfall>0 ? `<span class="status-pill danger">${fmt(item.shortfall,0)} adet eksik</span>` : '<span class="status-pill ok">Yeterli</span>'}</td>
-    </tr>`;
-  }).join('');
-  $('stockEmpty').style.display = stock.items.length ? 'none' : 'block';
 
   // --- Enflasyon özeti ---
   const points = filamentPricePoints();
@@ -2187,7 +2170,6 @@ function renderInventory() {
   }).join('');
   $('inflationEmpty').style.display = rows.length ? 'none' : 'block';
   refreshTableLabels($('colorStockRows')?.closest('table'));
-  refreshTableLabels($('stockRows')?.closest('table'));
   refreshTableLabels($('inflationRows')?.closest('table'));
 }
 function saveStockEntry(event) {
