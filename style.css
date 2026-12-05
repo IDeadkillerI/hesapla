@@ -2843,3 +2843,7 @@ input.is-invalid:focus{outline:none}
 .detail-catalog-row small.muted{font:400 11px/1.4 var(--font-ui);color:var(--muted-2);text-align:left}
 #paramEditModeRow{margin-top:12px}
 @media (max-width:720px){.pkg-filter-row{grid-template-columns:1fr}}
+
+/* Envanter: renk başına site tarafından çizilen makara */
+.color-name.has-spool{display:inline-flex;align-items:center;gap:12px;font-weight:600}
+.spool{width:56px;height:56px;flex:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}

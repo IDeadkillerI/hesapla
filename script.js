@@ -1771,6 +1771,19 @@ function colorSwatch(name) {
   for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) % 360;
   return `hsl(${hash} 62% 56%)`;
 }
+// Renk adına göre sitenin kendi çizdiği makara (SVG). Dolgu, 1 kg'lık makara baz alınarak stokla orantılıdır.
+function spoolSvg(color, stockKg) {
+  const kg = Math.max(0, Number(stockKg) || 0);
+  const hubR = 11, flangeR = 30, maxR = 27;
+  const outer = kg <= 0 ? 0 : hubR + (maxR - hubR) * Math.max(0.12, Math.min(1, kg));
+  let rings = '';
+  for (let r = hubR + 2.5; r < outer - 0.5; r += 2.5) rings += `<circle cx="32" cy="32" r="${r.toFixed(1)}" fill="none" stroke="rgba(0,0,0,.2)" stroke-width=".7"/>`;
+  const filament = outer > 0
+    ? `<circle cx="32" cy="32" r="${outer.toFixed(1)}" fill="${color}" stroke="rgba(0,0,0,.35)" stroke-width="1"/>${rings}<path d="M${(32 - outer * 0.8).toFixed(1)} ${(32 - outer * 0.45).toFixed(1)}A${(outer * 0.9).toFixed(1)} ${(outer * 0.9).toFixed(1)} 0 0 1 ${(32 + outer * 0.2).toFixed(1)} ${(32 - outer * 0.88).toFixed(1)}" fill="none" stroke="rgba(255,255,255,.4)" stroke-width="2" stroke-linecap="round"/>`
+    : `<circle cx="32" cy="32" r="${maxR}" fill="none" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3" opacity=".7"/>`;
+  const holes = [0, 72, 144, 216, 288].map(a => { const t = a * Math.PI / 180; return `<circle cx="${(32 + 28.2 * Math.cos(t)).toFixed(1)}" cy="${(32 + 28.2 * Math.sin(t)).toFixed(1)}" r="1" fill="rgba(0,0,0,.45)"/>`; }).join('');
+  return `<svg class="spool" viewBox="0 0 64 64" role="img" aria-label="${esc(String(kg))} kg makara"><circle cx="32" cy="32" r="${flangeR}" fill="#4b5262" stroke="rgba(0,0,0,.4)" stroke-width="1"/><circle cx="32" cy="32" r="${flangeR - 2.5}" fill="#5a6274" opacity=".55"/>${holes}${filament}<circle cx="32" cy="32" r="${hubR}" fill="#6b7386" stroke="rgba(0,0,0,.35)" stroke-width="1"/><circle cx="32" cy="32" r="4.6" fill="rgba(0,0,0,.6)"/></svg>`;
+}
 // Renk stoğu + ürün planlarını birleştirip renk bazlı özet üretir.
 function stockCalc(x=params()) {
   const waste = 1 + Math.min(90,Math.max(0,x.wasteRate))/100;
@@ -2079,7 +2092,7 @@ function renderInventory() {
             ? '<span class="status-pill warn">Kritik</span>'
             : '<span class="status-pill ok">Yeterli</span>';
       return `<tr>
-        <td><span class="color-name"><i class="color-dot" style="background:${colorSwatch(row.name)}"></i>${esc(row.name)}</span></td>
+        <td><span class="color-name has-spool" title="Makara doluluğu 1 kg baz alınarak gösterilir">${spoolSvg(colorSwatch(row.name), row.stockKg)}<span>${esc(row.name)}</span></span></td>
         <td class="stock-readonly-cell" title="Stok miktarı buradan değiştirilemez; Bakım ve Gider sekmesindeki filament alımını kullan"><strong>${fmt(row.stockKg,3)}</strong> <small class="muted">kg</small></td>
         <td title="Alım fiyatlarının gram ağırlıklı ortalaması">${money(row.avgPrice)} <small class="muted">/ kg</small></td>
         <td>${fmt(row.neededKg,2)} kg</td>
