@@ -18,7 +18,7 @@
       if(localStorage.getItem('pc_sidebar')==='collapsed')document.documentElement.setAttribute('data-sb','collapsed');
     }catch(e){document.documentElement.setAttribute('data-theme','dark')}})();
   </script>
-  <link rel="stylesheet" href="style.css?v=20261205-1">
+  <link rel="stylesheet" href="style.css?v=20261206-1">
 </head>
 <body class="auth-locked">
   <div class="app-shell">
@@ -121,17 +121,17 @@
         <article class="stat-card">
           <div class="stat-top"><span>Ürün çeşidi</span><span class="stat-icon purple"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg></span></div>
           <strong id="statProducts">2</strong>
-          <small>Kayıtlı ürün</small>
+          <small id="statProductsCaption">Kayıtlı ürün</small>
         </article>
         <article class="stat-card">
           <div class="stat-top"><span>Hazır mamul stoğu</span><span class="stat-icon blue"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z"/><path d="m4 11.5 8 4.5 8-4.5"/><path d="m4 16.5 8 4.5 8-4.5"/></svg></span></div>
           <strong id="statUnits">0</strong>
-          <small>Hazır mamul stok adedi</small>
+          <small id="statUnitsCaption">Hazır mamul stok adedi</small>
         </article>
         <article class="stat-card">
           <div class="stat-top"><span>Toplam üretim maliyeti</span><span class="stat-icon orange"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5h17v9h-17z"/><path d="M12 9.5v5M9.8 11h4.4M9.8 13h4.4"/></svg></span></div>
           <strong id="statCost">₺0,00</strong>
-          <small>Stoktaki üretilmiş ürünlerin maliyeti</small>
+          <small id="statCostCaption">Stoktaki üretilmiş ürünlerin maliyeti</small>
         </article>
         <article class="stat-card">
           <div class="stat-top"><span>Satışlardan net kâr</span><span class="stat-icon green"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span></div>
@@ -142,7 +142,7 @@
 
       <section class="page-section production-page" id="production">
       <section class="panel" id="inputs">
-        <div class="section-heading"><div><p class="eyebrow">01 / GİRDİLER</p><h2>Maliyet parametreleri <span class="catalog-chip" id="paramCatalogChip" title="Bu parametreler yalnızca bu kataloğa aittir"></span></h2><p class="muted">Bu parametreler yalnızca seçili kataloğa aittir; diğer katalogları etkilemez. Değerleri değiştirdiğinde bu kataloğun ürün maliyetleri otomatik hesaplanır.</p></div><div class="heading-actions"><span class="tag">Canlı hesaplama</span><button class="btn btn-primary" id="addParamBtn" type="button"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Parametre ekle</button></div></div>
+        <div class="section-heading"><div><p class="eyebrow">01 / GİRDİLER</p><h2>Maliyet parametreleri <span class="catalog-chip" id="paramCatalogChip" title="Bu parametreler yalnızca bu kataloğa aittir"></span></h2><p class="muted">Bu parametreler yalnızca seçili kataloğa aittir; diğer katalogları etkilemez. Bir değeri değiştirmek için kartındaki <strong>Değiştir</strong> düğmesine bas; kaydedince bu kataloğun ürün maliyetleri otomatik hesaplanır.</p></div><div class="heading-actions"><span class="tag">Canlı hesaplama</span><button class="btn btn-primary" id="addParamBtn" type="button"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Parametre ekle</button></div></div>
         <div id="paramGroups"></div>
         <div class="param-restore" id="paramRestore" hidden></div>
         <div class="formula-strip"><span>Filament gram fiyatı <strong id="gramPrice">₺0,70 / g</strong></span><span>Standın toplam filament maliyeti <strong id="standTotal">₺147,00</strong></span><span>Çakmak başına maliyet <strong id="lighterUnit">₺8,33</strong></span><span>Fire çarpanı <strong id="wasteFactor">×1,08</strong></span><span>Saatlik enerji <strong id="hourlyEnergy">₺0,31 / saat</strong></span><span>Saatlik amortisman <strong id="hourlyDep">₺3,60 / saat</strong></span><span>Saatlik aşınma <strong id="hourlyWear">₺1,50 / saat</strong></span></div>
@@ -176,6 +176,8 @@
         </div>
         <form id="saleForm" class="sales-form" novalidate>
           <label class="field"><span>Müşteri adı</span><input id="saleCustomer" type="text" maxlength="80" required placeholder="Örn. Ahmet Yılmaz"></label>
+          <label class="field"><span>Katalog</span><select id="saleCatalogFilter" aria-label="Satış için katalog filtresi"><option value="all">Tüm kataloglar</option></select></label>
+          <label class="field"><span>Ürün ara</span><input id="saleProductSearch" type="search" maxlength="60" autocomplete="off" placeholder="Ürün adı yaz…" aria-label="Satılacak ürünü ara"></label>
           <label class="field"><span>Satılan ürün</span><select id="saleProduct" required></select></label>
           <label class="field"><span>Adet</span><input id="saleQty" type="number" min="1" max="100000" step="1" value="1" required></label>
           <label class="field"><span>Birim satış fiyatı (TL)</span><input id="salePrice" type="number" min="0" max="10000000" step="0.01" value="0" required></label>
@@ -192,6 +194,10 @@
           <label class="field sale-note-field"><span>Not (isteğe bağlı)</span><input id="pkgNote" type="text" maxlength="120" placeholder="Örn. Hediye paketi siparişi"></label>
           <div class="pkg-items">
             <div class="pkg-items-head"><strong>Paket içeriği</strong><span class="muted" id="pkgSuggest"></span></div>
+            <div class="pkg-filter-row">
+              <label class="field"><span>Katalog</span><select id="pkgCatalogFilter" aria-label="Paket için katalog filtresi"><option value="all">Tüm kataloglar</option></select></label>
+              <label class="field"><span>Ürün ara</span><input id="pkgProductSearch" type="search" maxlength="60" autocomplete="off" placeholder="Ürün adı yaz…" aria-label="Pakete eklenecek ürünü ara"></label>
+            </div>
             <div class="pkg-item-rows" id="pkgItemRows"></div>
             <div><button type="button" class="btn btn-ghost" id="pkgAddItem">＋ Ürün ekle</button></div>
           </div>
@@ -671,7 +677,8 @@
       <p class="chips-title">Bu kataloğun parametreleri <small>(formüle eklemek için dokun)</small></p>
       <div class="formula-chips" id="paramEditChips"></div>
       <div class="formula-result" id="paramEditResult" aria-live="polite"></div>
-      <label class="check-row" id="paramEditCostRow"><input type="checkbox" id="paramEditAddCost"><span>Adet başına maliyete ekle <small>(değer, her ürünün birim maliyetine TL olarak eklenir)</small></span></label>
+      <label class="check-row" id="paramEditCostRow"><input type="checkbox" id="paramEditAddCost"><span>Adet başına maliyete ekle <small>(adet başı tutar otomatik hesaplanır, her ürün için elle hesaplaman gerekmez)</small></span></label>
+      <label class="field" id="paramEditModeRow" hidden><span>Adet başına nasıl hesaplansın?</span><select id="paramEditCostMode"><option value="qty">Toplu tutar → her ürünün adedine böl (önerilen)</option><option value="target">Toplu tutar → hedef üretim adedine böl</option><option value="unit">Zaten adet başı tutar → olduğu gibi ekle</option></select></label>
       <p class="form-error" id="paramEditError" role="alert" hidden></p>
       <div class="confirm-actions">
         <button class="btn btn-ghost" id="paramEditCancel" type="button">Vazgeç</button>
@@ -686,6 +693,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="firebase-config.js"></script>
   <!-- Sürüm parametresi, tarayıcının eski script.js önbelleğini kullanmasını engeller. -->
-  <script src="script.js?v=20261205-1"></script>
+  <script src="script.js?v=20261206-1"></script>
 </body>
 </html>

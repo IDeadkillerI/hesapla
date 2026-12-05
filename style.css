@@ -2827,3 +2827,19 @@ input.is-invalid:focus{outline:none}
   .param-edit-meta{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){.param-btn,.catalog-item{transition:none}}
+
+
+/* ---------- Katalog güncellemesi: salt okunur parametreler, satış filtreleri, ürün taşıma ---------- */
+.param-card input[readonly]{cursor:default;caret-color:transparent;-moz-appearance:textfield;appearance:textfield}
+.param-card input[readonly]::-webkit-outer-spin-button,.param-card input[readonly]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.param-card input[readonly]:focus{box-shadow:none}
+.pkg-filter-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pkg-filter-row .field>span{margin-bottom:6px}
+.sales-form input[type="search"]{-webkit-appearance:none;appearance:none}
+.detail-catalog-row{display:grid;gap:6px;margin-bottom:16px}
+.detail-catalog-row .field>span{margin-bottom:6px}
+.detail-catalog-row select{display:block;width:100%;min-height:42px;padding:0 12px;border:1px solid var(--line-strong);border-radius:10px;background:rgba(var(--ov),.05);color:var(--text-strong);font:inherit;font-size:14px}
+.detail-catalog-row select:focus-visible{outline:2px solid rgba(var(--accent-rgb),.65);outline-offset:1px}
+.detail-catalog-row small.muted{font:400 11px/1.4 var(--font-ui);color:var(--muted-2);text-align:left}
+#paramEditModeRow{margin-top:12px}
+@media (max-width:720px){.pkg-filter-row{grid-template-columns:1fr}}
