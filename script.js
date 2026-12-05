@@ -59,6 +59,37 @@ const defaults = {
   filamentStockKg:0, minStockKg:2
 };
 const clone = value => JSON.parse(JSON.stringify(value));
+/* ---------- Katalog sistemi: sabitler ve durum ----------
+ * Her katalog kendi parametrelerini taşır: printcost/catalogs/{id} →
+ * { name, createdAt, params:{...}, hidden:{anahtar:true}, custom:{id:{name,unit,value,addToCost}} }
+ * Ürünler catalogId ile bir kataloğa bağlanır. catalogId'si olmayan eski ürünler
+ * "Çakmak Kılıfı" kataloğunda sayılır. Bir katalogdaki değişiklik diğerini etkilemez. */
+const DEFAULT_CATALOG_ID = 'cakmak-kilifi';
+const DEFAULT_CATALOG_NAME = 'Çakmak Kılıfı';
+const PARAM_META = {
+  filamentPrice:{label:'1 kg filament fiyatı', short:'Filament fiyatı', unit:'TL / kg', suffix:'₺', min:0.01, max:1000000, step:0.01},
+  standGrams:{label:'Stand gramı', short:'Stand gramı', unit:'g', suffix:'g', min:0, max:100000, step:0.1},
+  lighterCost:{label:'Çakmak paket / toplu maliyeti', short:'Çakmak maliyeti', unit:'TL', suffix:'₺', min:0, max:1000000, step:0.01},
+  targetUnits:{label:'Hedef üretim / çakmak adedi', short:'Hedef adet', unit:'adet', suffix:'adet', min:1, max:100000, step:1},
+  wasteRate:{label:'Fire / başarısız baskı oranı', short:'Fire oranı', unit:'%', suffix:'%', min:0, max:90, step:0.5},
+  printerPower:{label:'Yazıcı ortalama gücü', short:'Yazıcı gücü', unit:'Watt', suffix:'W', min:0.01, max:100000, step:1},
+  energyPrice:{label:'Elektrik birim fiyatı', short:'Elektrik fiyatı', unit:'TL / kWh', suffix:'₺', min:0.01, max:10000, step:0.01},
+  printerPrice:{label:'Yazıcı / donanım bedeli', short:'Yazıcı bedeli', unit:'TL', suffix:'₺', min:0, max:100000000, step:1},
+  printerLifeHours:{label:'Beklenen çalışma ömrü', short:'Çalışma ömrü', unit:'saat', suffix:'sa', min:1, max:1000000, step:1},
+  wearCost:{label:'Bakım & yedek parça fonu', short:'Bakım fonu', unit:'nozzle, PTFE, PEI, fan · TL / saat', suffix:'₺', min:0, max:10000, step:0.01}
+};
+const PARAM_GROUPS = [
+  {title:'Temel parametreler', keys:['filamentPrice','standGrams','lighterCost','targetUnits']},
+  {title:'Enerji, amortisman, aşınma ve fire', keys:['wasteRate','printerPower','energyPrice','printerPrice','printerLifeHours','wearCost']}
+];
+let catalogs = {};
+let catalogsLoaded = false;
+let catalogsRef = null;
+let catalogSeeding = false;
+let catalogParamsInit = false;
+let productCatalogsMigrated = false;
+let paramPanelSig = '';
+let activeCatalogId = (() => { try { return localStorage.getItem('pc_catalog') || DEFAULT_CATALOG_ID; } catch (e) { return DEFAULT_CATALOG_ID; } })();
 let state = {...clone(defaults), products: []};
 let sales = [];
 // Ürün maliyet tablosu sıralaması: düğme her basışta modlar arasında döner.
@@ -144,6 +175,7 @@ function initFirebase() {
     // Android/iOS'a özgü setPersistenceEnabled() Web SDK'da bulunmadığından çağrılmaz.
     rootRef = db.ref(CLOUD_ROOT);
     paramsRef = rootRef.child('params');
+    catalogsRef = rootRef.child('catalogs');
     productsRef = rootRef.child('products');
     salesRef = rootRef.child('sales');
     historyRef = rootRef.child('costHistory');
@@ -183,7 +215,7 @@ function attachCloudListeners() {
       return;
     }
     const remote = snap.val() || {};
-    [...inputIds, ...stockInputIds, 'filamentStockKg'].forEach(key => {
+    [...stockInputIds, 'filamentStockKg'].forEach(key => {
       const value = Number(remote[key]);
       const safe = Number.isFinite(value) ? value : defaults[key];
       const el = $(key);
@@ -199,11 +231,6 @@ function attachCloudListeners() {
       lastCommittedParams = clone(params());
       paramsInitialized = true;
       if ($('stockAddPrice')) $('stockAddPrice').value = state.filamentPrice;
-    } else {
-      // Uzak cihazdan gelen ve yerelde düzenlenmeyen değerleri referans kabul et.
-      inputIds.forEach(key => {
-        if (!dirtyParamKeys.has(key)) lastCommittedParams[key] = state[key];
-      });
     }
     maybeMigrateLegacyStock();
     renderProducts();
@@ -213,6 +240,28 @@ function attachCloudListeners() {
     setCloudStatus('error', 'Bulut okunamadı', 'Realtime Database kurallarını kontrol et.');
     cloudError(error, 'parametreleri okuma');
   });
+
+  // Kataloglar: her katalog kendi parametrelerini taşır; aktif katalog ekrandaki paneli besler.
+  catalogsRef.on('value', snap => {
+    const value = snap.val();
+    if (!value) { seedDefaultCatalog(); return; }
+    catalogs = Object.fromEntries(Object.entries(value).map(([id, c]) => [id, {...c, id}]));
+    catalogsLoaded = true;
+    const previous = activeCatalogId;
+    if (!catalogs[activeCatalogId]) activeCatalogId = catalogs[DEFAULT_CATALOG_ID] ? DEFAULT_CATALOG_ID : Object.keys(catalogs)[0];
+    const switched = previous !== activeCatalogId || !catalogParamsInit;
+    if (switched) dirtyParamKeys.clear();
+    renderParamPanel(switched);
+    if (switched) {
+      lastCommittedParams = clone(params());
+      catalogParamsInit = true;
+      if ($('stockAddPrice')) $('stockAddPrice').value = state.filamentPrice;
+    } else {
+      inputIds.forEach(key => { if (!dirtyParamKeys.has(key)) lastCommittedParams[key] = state[key]; });
+    }
+    migrateProductCatalogs();
+    renderCatalogBar(); renderProducts(); renderSales(); renderInventory();
+  }, error => cloudError(error, 'katalogları okuma'));
 
   // Ürünler: push anahtarı ürün kimliği olarak kullanılır.
   productsRef.on('value', snap => {
@@ -224,6 +273,8 @@ function attachCloudListeners() {
       // anahtarla arama yapar. Böylece yerel id her zaman gerçek bulut anahtarıdır.
       .map(([id, product]) => ({...product, id}))
       .sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+    migrateProductCatalogs();
+    renderCatalogBar();
     renderProducts();
     renderSales();
   }, error => cloudError(error, 'ürünleri okuma'));
@@ -369,20 +420,31 @@ function maybeMigrateLegacyStock() {
 
 /* ---------- Yazma yardımcıları ---------- */
 const pendingParamWrites = {};
+const pendingParamScopes = {};
 let paramWriteTimer = null;
 function pendingWriteCount() { return Object.keys(pendingParamWrites).length; }
+// Maliyet parametreleri aktif kataloğa, stok eşiği gibi genel ayarlar eski params düğümüne yazılır.
 function queueParamWrite(key, value) {
   if (!cloudReady) return;
   pendingParamWrites[key] = value;
+  pendingParamScopes[key] = (stockInputIds.includes(key) || key === 'filamentStockKg') ? null : activeCatalogId;
   clearTimeout(paramWriteTimer);
   paramWriteTimer = setTimeout(flushParamWrites, 350);
 }
 function flushParamWrites() {
   clearTimeout(paramWriteTimer);
-  const payload = {...pendingParamWrites};
-  Object.keys(pendingParamWrites).forEach(key => delete pendingParamWrites[key]);
-  if (!cloudReady || !Object.keys(payload).length) return;
-  paramsRef.update(payload).catch(error => cloudError(error, 'parametreleri kaydetme'));
+  const payload = {...pendingParamWrites}, scopes = {...pendingParamScopes};
+  Object.keys(pendingParamWrites).forEach(key => { delete pendingParamWrites[key]; delete pendingParamScopes[key]; });
+  if (!cloudReady) return;
+  const groups = {};
+  Object.entries(payload).forEach(([key, value]) => {
+    const scope = scopes[key] || '__legacy';
+    (groups[scope] = groups[scope] || {})[key] = value;
+  });
+  Object.entries(groups).forEach(([scope, data]) => {
+    const ref = scope === '__legacy' ? paramsRef : catalogsRef.child(scope).child('params');
+    ref.update(data).catch(error => cloudError(error, 'parametreleri kaydetme'));
+  });
 }
 function writeProductItem(id, fields) {
   if (!cloudReady || !id) return;
@@ -1378,7 +1440,8 @@ function params() {
     filamentPrice:num('filamentPrice'), standGrams:num('standGrams'),
     lighterCost:num('lighterCost'), targetUnits:Math.max(1,num('targetUnits')),
     wasteRate:Math.min(90,num('wasteRate')), printerPower:num('printerPower'), energyPrice:num('energyPrice'),
-    printerPrice:num('printerPrice'), printerLifeHours:num('printerLifeHours'), wearCost:num('wearCost')
+    printerPrice:num('printerPrice'), printerLifeHours:num('printerLifeHours'), wearCost:num('wearCost'),
+    extra:extraCostOf(catalogs[activeCatalogId])
   };
 }
 // Saatlik sabitler: enerji, amortisman ve aşınma maliyeti baskı süresiyle çarpılır.
@@ -1390,7 +1453,9 @@ function hourlyRates(x=params()) {
     wasteShare: Math.min(90,Math.max(0,x.wasteRate))/100
   };
 }
-function calc(product, x=params()) {
+// Her ürün, kendi kataloğunun parametreleriyle hesaplanır; başka katalogdaki değerler etkilemez.
+function calc(product, _ignored) {
+  const x = catalogParamsOf(productCatalogId(product));
   const qty = Math.max(0, Number(product.qty)||0);
   const grams = Math.max(0, Number(product.grams)||0);
   const hours = Math.max(0, Number(product.hours)||0);
@@ -1415,10 +1480,11 @@ function calc(product, x=params()) {
   // Fire payı başarısız baskıların hammaddesini ve enerjisini kapsar.
   const fire = (filament + stand + electric) * wasteShare;
   const lighter = x.lighterCost/x.targetUnits; // Çakmak maliyeti hedef üretim adedine bölünür.
-  const unit = filament+electric+stand+machine+wear+fire+lighter;
+  const extra = Math.max(0, Number(x.extra) || 0); // katalogdaki "birim maliyete ekle" işaretli özel parametreler
+  const unit = filament+electric+stand+machine+wear+fire+lighter+extra;
   const sale = Math.max(0,Number(product.sale)||0);
   const profit = sale-unit;
-  return {gram:perUnitGrams,hours,filament,electric,stand,machine,wear,fire,lighter,unit,profit,total:unit*qty,totalProfit:profit*qty};
+  return {gram:perUnitGrams,hours,filament,electric,stand,machine,wear,fire,lighter,extra,unit,profit,total:unit*qty,totalProfit:profit*qty};
 }
 function syncInputs() {
   inputIds.forEach(id => { if ($(id)) $(id).value = state[id] ?? defaults[id]; });
@@ -1770,6 +1836,8 @@ function stockCalc(x=params()) {
 }
 const PRODUCT_SORT_MODES = [
   {key:'default', label:'Varsayılan'},
+  {key:'name-asc', label:'İsim: A → Z'},
+  {key:'name-desc', label:'İsim: Z → A'},
   {key:'stock-asc', label:'Stok: Azdan çoka'},
   {key:'stock-desc', label:'Stok: Çoktan aza'},
   {key:'cost-desc', label:'Maliyet: Çoktan aza'},
@@ -1780,28 +1848,26 @@ function sortedProductsForTable(x) {
   if (productSortMode === 'default') return list;
   const stockOf = p => readyStockOf(p);
   const costOf = p => calc(p, x).unit;
-  if (productSortMode === 'stock-asc') list.sort((a,b) => stockOf(a) - stockOf(b));
+  const nameOf = p => String(p.name || '').trim();
+  const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), 'tr', {sensitivity:'base', numeric:true});
+  if (productSortMode === 'name-asc') list.sort(byName);
+  else if (productSortMode === 'name-desc') list.sort((a,b) => byName(b, a));
+  else if (productSortMode === 'stock-asc') list.sort((a,b) => stockOf(a) - stockOf(b));
   else if (productSortMode === 'stock-desc') list.sort((a,b) => stockOf(b) - stockOf(a));
   else if (productSortMode === 'cost-desc') list.sort((a,b) => costOf(b) - costOf(a));
   else if (productSortMode === 'cost-asc') list.sort((a,b) => costOf(a) - costOf(b));
   return list;
 }
 function syncProductSortButton() {
-  const btn = $('productSortBtn');
-  if (!btn) return;
-  const mode = PRODUCT_SORT_MODES.find(m => m.key === productSortMode) || PRODUCT_SORT_MODES[0];
-  btn.textContent = `Sırala: ${mode.label}`;
-  btn.classList.toggle('is-active', productSortMode !== 'default');
-}
-function cycleProductSort() {
-  const index = PRODUCT_SORT_MODES.findIndex(m => m.key === productSortMode);
-  productSortMode = PRODUCT_SORT_MODES[(index + 1) % PRODUCT_SORT_MODES.length].key;
-  syncProductSortButton();
-  renderProducts();
+  const sel = $('productSortSelect');
+  if (sel && sel.value !== productSortMode) sel.value = productSortMode;
 }
 function renderProducts() {
   const x = params();
   const rates = hourlyRates(x);
+  const showExtra = customParamsOf(catalogs[activeCatalogId]).some(c => c.addToCost);
+  if ($('thExtra')) $('thExtra').hidden = !showExtra;
+  let shownRows = 0;
   $('gramPrice').textContent = `${money(x.filamentPrice/1000)} / g`;
   $('standTotal').textContent = money(x.standGrams*x.filamentPrice/1000);
   $('lighterUnit').textContent = money(x.lighterCost/x.targetUnits);
@@ -1813,6 +1879,7 @@ function renderProducts() {
   const rows = $('productRows'); rows.innerHTML = '';
   syncProductSortButton();
   sortedProductsForTable(x).forEach(p => {
+    if (productCatalogId(p) !== activeCatalogId) return;
     p.usesLighter = Boolean(p.usesLighter);
     if (!String(p.name ?? '').toLocaleLowerCase('tr-TR').includes(query)) return;
     const c = calc(p,x);
@@ -1835,13 +1902,19 @@ function renderProducts() {
       <td><input type="number" min="0" max="100000" step="1" aria-label="Adet" data-pid="${esc(p.id)}" data-k="qty" value="${Number(p.qty)||0}"></td>
       <td><input type="number" min="0" max="10000000" step="0.1" aria-label="Toplam gram" data-pid="${esc(p.id)}" data-k="grams" value="${Number(p.grams)||0}"></td>
       <td><input type="number" min="0" max="100000" step="0.1" aria-label="Baskı süresi saat" data-pid="${esc(p.id)}" data-k="hours" value="${Number(p.hours)||0}" placeholder="Saat"></td>
-      <td>${fmt(c.gram)} g</td><td>${colorCell}</td><td>${money(c.filament)}</td><td title="(Baskı süresi ÷ adet) × yazıcı gücü (kW) × kWh fiyatı">${money(c.electric)}</td><td>${money(c.stand)}</td><td title="(Baskı süresi ÷ adet) × (yazıcı bedeli ÷ ömür)">${money(c.machine)}</td><td title="(Baskı süresi ÷ adet) × saatlik bakım fonu (nozzle, PTFE, PEI, dişli, fan)">${money(c.wear)}</td><td title="Fire oranı: %${fmt(x.wasteRate,1)}">${money(c.fire)}</td><td>${money(c.lighter)}</td><td class="money">${money(c.unit)}</td>
+      <td>${fmt(c.gram)} g</td><td>${colorCell}</td><td>${money(c.filament)}</td><td title="(Baskı süresi ÷ adet) × yazıcı gücü (kW) × kWh fiyatı">${money(c.electric)}</td><td>${money(c.stand)}</td><td title="(Baskı süresi ÷ adet) × (yazıcı bedeli ÷ ömür)">${money(c.machine)}</td><td title="(Baskı süresi ÷ adet) × saatlik bakım fonu (nozzle, PTFE, PEI, dişli, fan)">${money(c.wear)}</td><td title="Fire oranı: %${fmt(x.wasteRate,1)}">${money(c.fire)}</td><td>${money(c.lighter)}</td><td${showExtra?'':' hidden'}>${money(c.extra)}</td><td class="money">${money(c.unit)}</td>
       <td><input class="sale-input" type="number" min="0" max="10000000" step="0.01" aria-label="Satış fiyatı" data-pid="${esc(p.id)}" data-k="sale" value="${Number(p.sale)||0}"></td>
       <td class="${c.profit>=0?'profit-positive':'profit-negative'}">${money(c.profit)}</td>
       <td class="money">${money(c.total)}</td>
       <td><div class="row-actions"><button class="detail-btn" data-product-detail="${esc(p.id)}" type="button" title="Ürün detayını aç">Detay</button><button class="delete-btn" data-delete="${esc(p.id)}" title="Ürünü sil" aria-label="Ürünü sil">×</button></div></td>`;
-    rows.appendChild(tr);
+    rows.appendChild(tr); shownRows++;
   });
+  if (!shownRows) {
+    const empty = document.createElement('tr');
+    empty.className = 'empty-row';
+    empty.innerHTML = `<td colspan="22" data-label="">${query ? 'Aramaya uyan ürün yok.' : `“${esc(catalogName(activeCatalogId))}” kataloğunda henüz ürün yok. “Yeni ürün” ile ekleyebilirsin.`}</td>`;
+    rows.appendChild(empty);
+  }
   refreshTableLabels(rows.closest('table')); syncBulkToolbars();
   const all = state.products.map(p=>({p,c:calc(p,x)}));
   // Maliyet analizi yalnızca FİİLEN ÜRETİLMİŞ ürünleri yansıtır: ürünün hazır mamul
@@ -1856,8 +1929,9 @@ function renderProducts() {
   $('statUnits').textContent = fmt(units,0);
   $('statCost').textContent = money(total);
   const plannedTotal = all.reduce((sum,item)=>sum+item.c.total,0);
-  $('totalFooter').textContent = `Toplam maliyet: ${money(plannedTotal)}`;
-  $('rowCount').textContent = `${state.products.length} ürün`;
+  const catalogTotal = all.filter(item => productCatalogId(item.p) === activeCatalogId).reduce((sum,item)=>sum+item.c.total,0);
+  $('totalFooter').textContent = `${catalogName(activeCatalogId)} · toplam maliyet: ${money(catalogTotal)}`;
+  $('rowCount').textContent = `${countProductsIn(activeCatalogId)} ürün`;
   const costs = [
     ['Filament',produced.reduce((s,a)=>s+a.c.filament*a.producedQty,0)],
     ['Elektrik',produced.reduce((s,a)=>s+a.c.electric*a.producedQty,0)],
@@ -1867,8 +1941,10 @@ function renderProducts() {
     ['Fire payı',produced.reduce((s,a)=>s+a.c.fire*a.producedQty,0)],
     ['Çakmak',produced.reduce((s,a)=>s+a.c.lighter*a.producedQty,0)]
   ];
+  const extraTotal = produced.reduce((s,a)=>s+a.c.extra*a.producedQty,0);
+  if (extraTotal > 0) costs.push(['Ek giderler', extraTotal]);
   const totalCost = costs.reduce((sum,item)=>sum+item[1],0);
-  const palette = ['#6657e8','#2996d6','#e89a42','#22a77a','#d65c78','#b05ce0','#3aa4a1'];
+  const palette = ['#6657e8','#2996d6','#e89a42','#22a77a','#d65c78','#b05ce0','#3aa4a1','#8b8f9c'];
   let cumulative = 0;
   const gradient = costs.map(([name,value],index)=>{
     const pct = totalCost>0 ? value/totalCost*100 : 0;
@@ -1914,7 +1990,7 @@ function renderSaleProductOptions() {
   const select = $('saleProduct');
   if (!select) return;
   const previous = select.value;
-  select.innerHTML = state.products.map(p=>`<option value="${esc(p.id)}">${esc(p.name || 'İsimsiz ürün')} · hazır ${fmt(readyStockOf(p),0)} adet</option>`).join('');
+  select.innerHTML = state.products.map(p=>`<option value="${esc(p.id)}">${esc(p.name || 'İsimsiz ürün')}${catalogTag(p)} · hazır ${fmt(readyStockOf(p),0)} adet</option>`).join('');
   if (state.products.length && [...select.options].some(o=>o.value===previous)) select.value = previous;
   if (!state.products.length) select.innerHTML = '<option value="">Önce ürün ekle</option>';
 }
@@ -2094,7 +2170,7 @@ function saveStockEntry(event) {
     date: dateValue, color, kg: round3(kg), pricePerKg: round2(price),
     total: round2(kg * price), createdAt: Date.now()
   };
-  if (priceChanged) updates['params/filamentPrice'] = price;
+  if (priceChanged) updates[`catalogs/${activeCatalogId}/params/filamentPrice`] = price;
   let historyEntry = null;
   if (priceChanged) {
     const stamp = new Date(`${dateValue}T12:00:00`);
@@ -2112,7 +2188,7 @@ function saveStockEntry(event) {
       $('stockAddColor').value = color;
       if (priceChanged) {
         state.filamentPrice = price;
-        $('filamentPrice').value = price;
+        if ($('filamentPrice')) $('filamentPrice').value = price;
         $('stockAddPrice').value = round2(newAvgPrice);
         lastCommittedParams = clone(params());
         if (historyEntry) { costHistory.unshift(historyEntry); renderCostHistory(); }
@@ -2127,13 +2203,6 @@ function saveStockEntry(event) {
       updateStockTotalPreview();
     })
     .catch(error => cloudError(error, 'stok girişi'));
-}
-function addProduct() {
-  if (!cloudReady) { toast('Bulut bağlantısı kurulmadan ürün eklenemez.'); return; }
-  const product = {name:'Yeni Ürün',qty:1,grams:0,hours:0,sale:0,usesLighter:true,photo:'',readyStock:0,createdAt:Date.now()};
-  productsRef.push(product)
-    .then(() => toast('Yeni ürün buluta eklendi.'))
-    .catch(error => cloudError(error, 'ürün ekleme'));
 }
 function localDate(dateString) {
   const parts = String(dateString||'').split('-').map(Number);
@@ -2278,19 +2347,21 @@ function renderSales() {
   renderCostHistory();
   renderSalesChart();
 }
-function snapshotForSale(product, x) {
+function snapshotForSale(product, _ignored) {
+  const x = catalogParamsOf(productCatalogId(product));
   const c = calc(product, x);
   return {
     params: clone(x),
     // Base64 fotoğraf her satışta kopyalanıp veritabanını şişirmesin diye snapshot'a eklenmez.
     product: { id: product.id, name: product.name || 'İsimsiz ürün', qty: Number(product.qty)||0, grams: Number(product.grams)||0, hours: Number(product.hours)||0, usesLighter: Boolean(product.usesLighter), colors: productColors(product) },
-    breakdown: { filament:c.filament, electric:c.electric, stand:c.stand, machine:c.machine, wear:c.wear, fire:c.fire, lighter:c.lighter, unit:c.unit },
+    breakdown: { filament:c.filament, electric:c.electric, stand:c.stand, machine:c.machine, wear:c.wear, fire:c.fire, lighter:c.lighter, extra:c.extra, unit:c.unit },
     capturedAt: new Date().toISOString()
   };
 }
 // Bir satışın makine bakım fonuna aktarılacak teorik payı:
 // satılan adet × (parti toplam süresi ÷ parti adedi) × saatlik bakım ücreti.
-function maintenanceShareForProduct(product, qty, x = params()) {
+function maintenanceShareForProduct(product, qty, x) {
+  x = catalogParamsOf(productCatalogId(product));
   const batchQty = Math.max(0, Number(product?.qty) || 0);
   const batchHours = Math.max(0, Number(product?.hours) || 0);
   if (!batchQty || !batchHours) return 0;
@@ -2344,7 +2415,7 @@ function recordParameterChanges() {
   const changed = Object.keys(labels).filter(key => dirtyParamKeys.has(key) && Number(current[key])!==Number(lastCommittedParams[key]));
   const stamp = new Date().toISOString();
   changed.forEach(key=>{
-    const entry = {date:stamp,key,label:labels[key],oldValue:Number(lastCommittedParams[key])||0,newValue:Number(current[key])||0,source:'Sistem'};
+    const entry = {date:stamp,key,label:`${catalogName(activeCatalogId)} · ${labels[key]}`,oldValue:Number(lastCommittedParams[key])||0,newValue:Number(current[key])||0,source:'Sistem'};
     if (cloudReady) {
       const ref = historyRef.push();
       entry.id = ref.key;
@@ -2393,7 +2464,8 @@ function showSaleDetails(id) {
     ['Hedef adet',p.targetUnits===undefined?'Bu eski kayıtta saklanmamış':fmt(p.targetUnits,0)+' adet']
   ];
   const breakdownItems = [
-    ['Filament / ürün',b.filament],['Elektrik / ürün',b.electric],['Stand / ürün',b.stand],['Makine amortismanı / ürün',b.machine],['Aşınma & bakım / ürün',b.wear],['Fire payı / ürün',b.fire],['Çakmak / ürün',b.lighter]
+    ['Filament / ürün',b.filament],['Elektrik / ürün',b.electric],['Stand / ürün',b.stand],['Makine amortismanı / ürün',b.machine],['Aşınma & bakım / ürün',b.wear],['Fire payı / ürün',b.fire],['Çakmak / ürün',b.lighter],
+    ...(Number(b.extra) > 0 ? [['Ek giderler / ürün',b.extra]] : [])
   ];
   $('saleDetailContent').innerHTML = `
     <h3 class="detail-section-title">Satış anındaki değişken fiyatlar</h3>
@@ -2406,19 +2478,567 @@ function showSaleDetails(id) {
   $('saleDetailModal').hidden = false;
 }
 
-/* ---------- Parametre ve ürün olayları ---------- */
-inputIds.forEach(id=>{
-  const el = $(id);
-  if (!el) return;
-  el.addEventListener('input',()=>{
-    if(!validateNumericElement(el,{silent:true})) return;
-    dirtyParamKeys.add(id);
-    state[id]=num(id);
-    renderProducts(); renderSales();
-    queueParamWrite(id, state[id]);
+/* =========================================================
+ * KATALOGLAR
+ * ========================================================= */
+function normalizeCatalogName(value) { return String(value ?? '').trim().replace(/\s+/g, ' '); }
+function nameKey(value) { return normalizeCatalogName(value).toLocaleLowerCase('tr-TR'); }
+function catalogList() {
+  return Object.values(catalogs).sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0) || String(a.name).localeCompare(String(b.name), 'tr'));
+}
+function findCatalogByName(name) {
+  const key = nameKey(name);
+  return catalogList().find(c => nameKey(c.name) === key) || null;
+}
+function productCatalogId(p) {
+  const id = p && p.catalogId;
+  return id && catalogs[id] ? id : DEFAULT_CATALOG_ID;
+}
+function catalogName(id) { return (catalogs[id] && catalogs[id].name) || DEFAULT_CATALOG_NAME; }
+function catalogTag(p) { return catalogList().length > 1 ? ` · ${esc(catalogName(productCatalogId(p)))}` : ''; }
+function countProductsIn(id) { return state.products.filter(p => productCatalogId(p) === id).length; }
+function customParamsOf(cat) {
+  return Object.entries((cat && cat.custom) || {}).map(([id, c]) => ({id, ...c})).filter(c => c && c.name);
+}
+function extraCostOf(cat) {
+  return customParamsOf(cat).filter(c => c.addToCost).reduce((sum, c) => sum + (Number(c.value) || 0), 0);
+}
+// Katalog parametrelerinin sayısal özeti. Aktif katalog için ekrandaki canlı değerler kullanılır.
+function catalogParamsOf(catalogId) {
+  if (catalogId === activeCatalogId) return params();
+  const cat = catalogs[catalogId];
+  const p = {};
+  inputIds.forEach(k => {
+    const v = Number(cat && cat.params && cat.params[k]);
+    p[k] = cat && cat.hidden && cat.hidden[k] ? 0 : (Number.isFinite(v) ? v : defaults[k]);
   });
-  el.addEventListener('change',()=>{ if(!validateNumericElement(el)){el.value=lastCommittedParams[id] ?? defaults[id];return;} state[id]=num(id); recordParameterChanges(); });
-});
+  p.targetUnits = Math.max(1, p.targetUnits);
+  p.wasteRate = Math.min(90, p.wasteRate);
+  p.extra = extraCostOf(cat);
+  return p;
+}
+function rawCatalogParams(cat) {
+  const out = {};
+  inputIds.forEach(k => {
+    const el = cat && cat.id === activeCatalogId ? $(k) : null;
+    const v = el ? Number(el.value) : Number(cat && cat.params && cat.params[k]);
+    out[k] = Number.isFinite(v) ? v : defaults[k];
+  });
+  return out;
+}
+function createCatalog(name, sourceId) {
+  if (!cloudReady || !catalogsRef) return Promise.reject(new Error('Bulut bağlantısı yok.'));
+  flushParamWrites();
+  const source = catalogs[sourceId] || catalogs[DEFAULT_CATALOG_ID];
+  const id = catalogsRef.push().key;
+  const cat = {
+    name, createdAt: Date.now(),
+    params: rawCatalogParams(source),
+    hidden: JSON.parse(JSON.stringify((source && source.hidden) || {})),
+    custom: JSON.parse(JSON.stringify((source && source.custom) || {}))
+  };
+  catalogs[id] = {...cat, id};
+  return catalogsRef.child(id).set(cat).then(() => id).catch(error => { delete catalogs[id]; throw error; });
+}
+function seedDefaultCatalog() {
+  if (catalogSeeding || !paramsRef) return;
+  catalogSeeding = true;
+  paramsRef.once('value').then(snap => {
+    const legacy = snap.val() || {};
+    const p = {};
+    inputIds.forEach(k => { const v = Number(legacy[k]); p[k] = Number.isFinite(v) ? v : defaults[k]; });
+    return catalogsRef.child(DEFAULT_CATALOG_ID).transaction(cur => cur === null ? {name: DEFAULT_CATALOG_NAME, createdAt: 1, params: p} : undefined);
+  }).catch(error => { catalogSeeding = false; cloudError(error, 'varsayılan katalog'); });
+}
+// catalogId'si olmayan mevcut ürünlerin hepsi "Çakmak Kılıfı" kataloğuna yazılır (bir kez).
+function migrateProductCatalogs() {
+  if (productCatalogsMigrated || !catalogsLoaded || !cloudReady || !state.products.length) return;
+  productCatalogsMigrated = true;
+  const updates = {};
+  state.products.filter(p => !p.catalogId || !catalogs[p.catalogId]).forEach(p => { updates[`${p.id}/catalogId`] = DEFAULT_CATALOG_ID; });
+  if (Object.keys(updates).length) productsRef.update(updates).catch(error => cloudError(error, 'ürünleri kataloğa taşıma'));
+}
+function setActiveCatalog(id) {
+  if (!catalogs[id]) return;
+  if (id === activeCatalogId) { renderCatalogBar(); return; }
+  flushParamWrites();
+  dirtyParamKeys.clear();
+  activeCatalogId = id;
+  prefSet('pc_catalog', id);
+  selectedProducts.clear();
+  renderParamPanel(true);
+  lastCommittedParams = clone(params());
+  if ($('productSelectAll')) $('productSelectAll').checked = false;
+  renderCatalogBar(); renderProducts(); renderSales(); renderInventory();
+}
+function renderCatalogBar() {
+  const name = catalogName(activeCatalogId);
+  if ($('catalogCurrentName')) $('catalogCurrentName').textContent = name;
+  if ($('catalogCurrentCount')) $('catalogCurrentCount').textContent = `${countProductsIn(activeCatalogId)} ürün`;
+  if ($('paramCatalogChip')) $('paramCatalogChip').textContent = name;
+}
+
+/* ---------- Pencere yardımcısı: Esc, odak tuzağı, odağı geri verme ---------- */
+function openDialog(modal, focusEl) {
+  const previous = document.activeElement;
+  modal.hidden = false;
+  const onKey = event => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (modal._cancel) modal._cancel(); return; }
+    if (event.key !== 'Tab') return;
+    const list = [...modal.querySelectorAll('button,input:not([type=hidden]),select,textarea')].filter(el => !el.disabled && !el.closest('[hidden]') && el.offsetParent !== null);
+    if (!list.length) return;
+    const first = list[0], last = list[list.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  };
+  const onBackdrop = event => { if (event.target === modal && modal._cancel) modal._cancel(); };
+  document.addEventListener('keydown', onKey, true);
+  modal.addEventListener('mousedown', onBackdrop);
+  (focusEl || modal.querySelector('button')).focus();
+  return () => {
+    modal.hidden = true;
+    document.removeEventListener('keydown', onKey, true);
+    modal.removeEventListener('mousedown', onBackdrop);
+    modal._cancel = null;
+    if (previous && previous.focus) previous.focus();
+  };
+}
+
+/* ---------- Katalog seç ---------- */
+function openCatalogPicker() {
+  const modal = $('catalogPickModal'), list = $('catalogPickList');
+  list.innerHTML = catalogList().map(c => `<button type="button" class="catalog-item" role="option" data-catalog="${esc(c.id)}" aria-selected="${c.id === activeCatalogId}"><span>${esc(c.name)}</span><small>${countProductsIn(c.id)} ürün${c.id === activeCatalogId ? ' · açık' : ''}</small></button>`).join('');
+  let close = () => {};
+  const done = () => close();
+  modal._cancel = done;
+  list.onclick = event => {
+    const btn = event.target.closest('[data-catalog]');
+    if (!btn) return;
+    const id = btn.dataset.catalog;
+    done();
+    setActiveCatalog(id);
+    toast(`“${catalogName(id)}” kataloğu açıldı.`, 'info');
+  };
+  $('catalogPickClose').onclick = done;
+  $('catalogPickCreate').onclick = () => { done(); openCatalogCreate(); };
+  close = openDialog(modal, list.querySelector('[aria-selected="true"]') || list.firstElementChild);
+}
+
+/* ---------- Katalog oluştur ---------- */
+function openCatalogCreate() {
+  if (!cloudReady || !catalogsLoaded) { toast('Kataloglar yüklenmeden yeni katalog oluşturulamaz.', 'warning'); return; }
+  const modal = $('catalogCreateModal'), input = $('catalogCreateName'), source = $('catalogCreateSource'), err = $('catalogCreateError');
+  input.value = ''; input.classList.remove('is-invalid'); input.removeAttribute('aria-invalid');
+  err.hidden = true; err.textContent = '';
+  source.innerHTML = catalogList().map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  source.value = catalogs[activeCatalogId] ? activeCatalogId : DEFAULT_CATALOG_ID;
+  const close = openDialog(modal, input);
+  const fail = message => { err.textContent = message; err.hidden = false; input.classList.add('is-invalid'); input.setAttribute('aria-invalid', 'true'); input.focus(); };
+  modal._cancel = () => close();
+  $('catalogCreateCancel').onclick = () => close();
+  let busy = false;
+  const submit = () => {
+    if (busy) return;
+    const name = normalizeCatalogName(input.value);
+    if (!name) { fail('Katalog adı boş olamaz.'); return; }
+    if (findCatalogByName(name)) { fail('Bu isimde bir katalog zaten var.'); return; }
+    busy = true;
+    createCatalog(name, source.value).then(id => {
+      close(); setActiveCatalog(id);
+      toast(`“${name}” kataloğu oluşturuldu; parametreler “${catalogName(source.value)}” kataloğundan kopyalandı.`, 'success');
+    }).catch(error => { busy = false; cloudError(error, 'katalog oluşturma'); });
+  };
+  $('catalogCreateOk').onclick = submit;
+  input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); submit(); } };
+  input.oninput = () => { err.hidden = true; input.classList.remove('is-invalid'); input.removeAttribute('aria-invalid'); };
+}
+
+/* ---------- Yeni ürün: katalog sorusu (zorunlu) ---------- */
+function askProductCatalog() {
+  return new Promise(resolve => {
+    const modal = $('productCatalogModal'), input = $('productCatalogName'), err = $('productCatalogError');
+    const ok = $('productCatalogOk'), cancel = $('productCatalogCancel'), step1 = $('productCatalogStep1'), step2 = $('productCatalogStep2');
+    $('productCatalogList').innerHTML = catalogList().map(c => `<option value="${esc(c.name)}"></option>`).join('');
+    input.value = catalogName(activeCatalogId);
+    let step = 1, pendingName = '', busy = false;
+    const showStep1 = () => {
+      step = 1; step1.hidden = false; step2.hidden = true;
+      $('productCatalogTitle').textContent = 'Ürün hangi kataloğa eklensin?';
+      ok.textContent = 'Devam'; cancel.textContent = 'Vazgeç';
+      input.focus(); input.select();
+    };
+    err.hidden = true; err.textContent = ''; showStep1();
+    const close = openDialog(modal, input);
+    const finish = value => { close(); resolve(value); };
+    const back = () => { if (step === 2) showStep1(); else finish(null); };
+    modal._cancel = back;
+    cancel.onclick = back;
+    input.oninput = () => { err.hidden = true; input.classList.remove('is-invalid'); input.removeAttribute('aria-invalid'); };
+    ok.onclick = () => {
+      if (busy) return;
+      if (step === 1) {
+        const name = normalizeCatalogName(input.value);
+        if (!name) {
+          err.textContent = 'Katalog seçmek zorunludur. Listeden bir katalog seç veya yeni bir ad yaz.';
+          err.hidden = false; input.classList.add('is-invalid'); input.setAttribute('aria-invalid', 'true'); input.focus();
+          return;
+        }
+        const found = findCatalogByName(name);
+        if (found) { finish(found.id); return; }
+        pendingName = name; step = 2; step1.hidden = true; step2.hidden = false;
+        $('productCatalogTitle').textContent = 'Yeni katalog oluşturulsun mu?';
+        $('productCatalogAsk').textContent = `“${name}” adında bir katalog yok. Yeni katalog oluşturulsun mu? Parametreler “${catalogName(activeCatalogId)}” kataloğundan kopyalanır.`;
+        ok.textContent = 'Evet, oluştur'; cancel.textContent = 'Hayır, geri dön';
+        ok.focus();
+        return;
+      }
+      busy = true;
+      createCatalog(pendingName, activeCatalogId)
+        .then(id => { toast(`“${pendingName}” kataloğu oluşturuldu.`, 'success'); finish(id); })
+        .catch(error => { busy = false; cloudError(error, 'katalog oluşturma'); });
+    };
+    input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); ok.click(); } };
+  });
+}
+async function addProduct() {
+  if (!cloudReady) { toast('Bulut bağlantısı kurulmadan ürün eklenemez.'); return; }
+  if (!catalogsLoaded) { toast('Kataloglar yükleniyor, birkaç saniye sonra tekrar dene.', 'warning'); return; }
+  const catalogId = await askProductCatalog();
+  if (!catalogId) return;
+  const product = {name:'Yeni Ürün', qty:1, grams:0, hours:0, sale:0, usesLighter:true, photo:'', readyStock:0, catalogId, createdAt:Date.now()};
+  productsRef.push(product)
+    .then(() => {
+      if (catalogId !== activeCatalogId) setActiveCatalog(catalogId);
+      toast(`Yeni ürün “${catalogName(catalogId)}” kataloğuna eklendi.`);
+    })
+    .catch(error => cloudError(error, 'ürün ekleme'));
+}
+
+/* =========================================================
+ * PARAMETRE PANELİ (katalog başına)
+ * ========================================================= */
+function paramCardHtml(key, value) {
+  const m = PARAM_META[key];
+  return `<div class="param-card" data-param-card="${key}">
+    <label class="field"><span>${esc(m.label)} <small>${esc(m.unit)}</small></span><div class="input-wrap"><input id="${key}" data-param-key="${key}" type="number" min="${m.min}" max="${m.max}" step="${m.step}" value="${value}"><b>${esc(m.suffix)}</b></div></label>
+    <div class="param-actions"><button type="button" class="param-btn" data-param-edit="${key}" aria-label="${esc(m.label)} parametresini değiştir">Değiştir</button><button type="button" class="param-btn danger" data-param-delete="${key}" aria-label="${esc(m.label)} parametresini sil">Sil</button></div>
+  </div>`;
+}
+function customCardHtml(c) {
+  return `<div class="param-card" data-custom-card="${esc(c.id)}">
+    <label class="field"><span>${esc(c.name)}${c.unit ? ` <small>${esc(c.unit)}</small>` : ''}${c.addToCost ? '<em class="param-badge">Birim maliyete eklenir</em>' : ''}</span><div class="input-wrap"><input id="cp_${esc(c.id)}" data-custom-id="${esc(c.id)}" type="number" min="0" max="1000000000" step="any" value="${Number(c.value) || 0}" aria-label="${esc(c.name)}"><b>${esc(c.unit || '#')}</b></div></label>
+    <div class="param-actions"><button type="button" class="param-btn" data-custom-edit="${esc(c.id)}" aria-label="${esc(c.name)} parametresini değiştir">Değiştir</button><button type="button" class="param-btn danger" data-custom-delete="${esc(c.id)}" aria-label="${esc(c.name)} parametresini sil">Sil</button></div>
+  </div>`;
+}
+function renderParamPanel(force) {
+  const host = $('paramGroups');
+  if (!host) return;
+  const cat = catalogs[activeCatalogId] || {params: defaults, hidden: {}, custom: {}};
+  const hidden = cat.hidden || {};
+  const customs = customParamsOf(cat);
+  const hiddenKeys = inputIds.filter(k => hidden[k]);
+  const sig = [activeCatalogId, hiddenKeys.join(','), customs.map(c => `${c.id}|${c.name}|${c.unit || ''}|${c.addToCost ? 1 : 0}`).join(';')].join('#');
+  const valueOf = k => { const v = Number(cat.params && cat.params[k]); return Number.isFinite(v) ? v : defaults[k]; };
+  if (force || sig !== paramPanelSig) {
+    paramPanelSig = sig;
+    const groups = PARAM_GROUPS.map(g => {
+      const keys = g.keys.filter(k => !hidden[k]);
+      return `<p class="input-group-title param-group-title">${esc(g.title)}</p>${keys.length ? `<div class="inputs-grid">${keys.map(k => paramCardHtml(k, valueOf(k))).join('')}</div>` : '<p class="param-empty">Bu gruptaki tüm parametreler silinmiş.</p>'}`;
+    });
+    if (customs.length) groups.push(`<p class="input-group-title param-group-title">Özel parametreler</p><div class="inputs-grid">${customs.map(customCardHtml).join('')}</div>`);
+    host.innerHTML = groups.join('');
+  }
+  inputIds.forEach(k => {
+    if (hidden[k]) { state[k] = 0; return; }
+    if (dirtyParamKeys.has(k)) return;
+    const el = $(k), v = valueOf(k);
+    state[k] = v;
+    if (el && document.activeElement !== el && String(el.value) !== String(v)) el.value = v;
+  });
+  customs.forEach(c => {
+    const el = $(`cp_${c.id}`), v = Number(c.value) || 0;
+    if (el && document.activeElement !== el && String(el.value) !== String(v)) el.value = v;
+  });
+  const restore = $('paramRestore');
+  if (restore) {
+    restore.hidden = !hiddenKeys.length;
+    restore.innerHTML = hiddenKeys.length ? `<span>Silinen parametreler:</span>${hiddenKeys.map(k => `<button type="button" class="param-btn" data-param-restore="${k}" aria-label="${esc(PARAM_META[k].short)} parametresini geri getir">↺ ${esc(PARAM_META[k].short)}</button>`).join('')}` : '';
+  }
+  const th = $('thExtra');
+  if (th) th.hidden = !customs.some(c => c.addToCost);
+  renderCatalogBar();
+}
+function logParamHistory(key, label, oldValue, newValue, source) {
+  if (!cloudReady) return;
+  const ref = historyRef.push();
+  const entry = {id: ref.key, date: new Date().toISOString(), key, label: `${catalogName(activeCatalogId)} · ${label}`, oldValue, newValue, source};
+  ref.set(entry).catch(error => cloudError(error, 'fiyat geçmişi'));
+  costHistory.unshift(entry);
+  renderCostHistory();
+}
+function refreshAfterParamChange() { renderParamPanel(); renderProducts(); renderSales(); renderInventory(); }
+async function deleteCoreParam(key) {
+  const m = PARAM_META[key];
+  const ok = await confirmDialog({
+    title: `“${m.short}” silinsin mi?`,
+    message: `Bu parametre yalnızca “${catalogName(activeCatalogId)}” kataloğunda silinir ve değeri 0 sayılır${key === 'targetUnits' ? ' (hedef adet en az 1 alınır)' : ''}. Diğer kataloglar etkilenmez. İstersen “Silinen parametreler” bölümünden geri getirebilirsin.`,
+    confirmText: 'Sil', danger: true
+  });
+  if (!ok) return;
+  const before = num(key);
+  flushParamWrites();
+  dirtyParamKeys.delete(key);
+  const cat = catalogs[activeCatalogId];
+  if (cat) { cat.hidden = {...(cat.hidden || {}), [key]: true}; }
+  catalogsRef.child(`${activeCatalogId}/hidden/${key}`).set(true).catch(error => cloudError(error, 'parametre silme'));
+  logParamHistory(key, `${m.short} (silindi)`, before, 0, 'Parametre silindi');
+  state[key] = 0;
+  lastCommittedParams = {...lastCommittedParams, [key]: 0};
+  refreshAfterParamChange();
+  toast(`“${m.short}” parametresi silindi.`, 'success');
+}
+function restoreCoreParam(key) {
+  const cat = catalogs[activeCatalogId];
+  if (!cat || !cat.hidden || !cat.hidden[key]) return;
+  const hiddenCopy = {...cat.hidden}; delete hiddenCopy[key]; cat.hidden = hiddenCopy;
+  catalogsRef.child(`${activeCatalogId}/hidden/${key}`).remove().catch(error => cloudError(error, 'parametreyi geri getirme'));
+  renderParamPanel(true);
+  lastCommittedParams = clone(params());
+  refreshAfterParamChange();
+  toast(`“${PARAM_META[key].short}” parametresi geri getirildi.`, 'success');
+}
+async function deleteCustomParam(id) {
+  const cat = catalogs[activeCatalogId];
+  const c = cat && cat.custom && cat.custom[id];
+  if (!c) return;
+  const ok = await confirmDialog({
+    title: `“${c.name}” silinsin mi?`,
+    message: `Bu özel parametre yalnızca “${catalogName(activeCatalogId)}” kataloğundan silinir.${c.addToCost ? ' Ürün maliyetlerine eklenen payı da kalkar.' : ''}`,
+    confirmText: 'Sil', danger: true
+  });
+  if (!ok) return;
+  const custom = {...cat.custom}; delete custom[id]; cat.custom = custom;
+  catalogsRef.child(`${activeCatalogId}/custom/${id}`).remove().catch(error => cloudError(error, 'parametre silme'));
+  refreshAfterParamChange();
+  toast(`“${c.name}” parametresi silindi.`, 'success');
+}
+
+/* ---------- Formül motoru: sayılar, [parametre adı], + − × ÷ ve parantez (eval kullanılmaz) ---------- */
+function evalFormula(text, vars) {
+  const s = String(text ?? '').trim();
+  let i = 0;
+  const fail = message => { throw new Error(message); };
+  const skip = () => { while (s[i] === ' ') i++; };
+  const isMinus = c => c === '-' || c === '−';
+  function expr() {
+    let v = term();
+    for (;;) {
+      skip(); const c = s[i];
+      if (c === '+') { i++; v += term(); }
+      else if (isMinus(c)) { i++; v -= term(); }
+      else return v;
+    }
+  }
+  function term() {
+    let v = unary();
+    for (;;) {
+      skip(); const c = s[i];
+      if (c === '*' || c === '×' || c === 'x' || c === 'X') { i++; v *= unary(); }
+      else if (c === '/' || c === '÷') { i++; const d = unary(); if (d === 0) fail('Sıfıra bölünemez.'); v /= d; }
+      else return v;
+    }
+  }
+  function unary() {
+    skip();
+    if (isMinus(s[i])) { i++; return -unary(); }
+    if (s[i] === '+') { i++; return unary(); }
+    return primary();
+  }
+  function primary() {
+    skip();
+    const c = s[i];
+    if (c === '(') {
+      i++; const v = expr(); skip();
+      if (s[i] !== ')') fail('Parantez kapatılmamış.');
+      i++; return v;
+    }
+    if (c === '[') {
+      const j = s.indexOf(']', i);
+      if (j < 0) fail('Köşeli parantez kapatılmamış.');
+      const raw = s.slice(i + 1, j).trim();
+      const key = raw.toLocaleLowerCase('tr-TR');
+      if (!Object.prototype.hasOwnProperty.call(vars, key)) fail(`“${raw}” adında bir parametre yok.`);
+      i = j + 1; return vars[key];
+    }
+    const m = /^(?:\d+(?:[.,]\d+)?|[.,]\d+)/.exec(s.slice(i));
+    if (!m) fail(i >= s.length ? 'Formül eksik: bir sayı veya parametre bekleniyor.' : `Formülde anlaşılmayan karakter: “${s[i]}”.`);
+    i += m[0].length;
+    return Number(m[0].replace(',', '.'));
+  }
+  if (!s) fail('Bir değer veya formül yaz.');
+  const result = expr(); skip();
+  if (i < s.length) fail(`Formülde anlaşılmayan bölüm: “${s.slice(i, i + 8)}”.`);
+  if (!Number.isFinite(result)) fail('Sonuç geçerli bir sayı değil.');
+  return result;
+}
+function paramVariableList() {
+  const cat = catalogs[activeCatalogId] || {};
+  const list = [];
+  inputIds.forEach(k => { if (!(cat.hidden && cat.hidden[k])) list.push({label: PARAM_META[k].short, value: num(k), unit: PARAM_META[k].suffix}); });
+  customParamsOf(cat).forEach(c => list.push({label: c.name, value: Number(c.value) || 0, unit: c.unit || ''}));
+  return list;
+}
+
+/* ---------- Parametre değiştir / yeni parametre ---------- */
+function openParamDialog({mode, key, customId}) {
+  if (!cloudReady || !catalogsRef) { toast('Bulut bağlantısı kurulmadan parametre değiştirilemez.'); return; }
+  if (!catalogs[activeCatalogId]) { toast('Katalog henüz yüklenmedi.', 'warning'); return; }
+  const modal = $('paramEditModal');
+  const nameEl = $('paramEditName'), unitEl = $('paramEditUnit'), formulaEl = $('paramEditFormula');
+  const costEl = $('paramEditAddCost'), resultEl = $('paramEditResult'), errEl = $('paramEditError');
+  const cat = catalogs[activeCatalogId];
+  const custom = mode === 'custom' ? cat.custom && cat.custom[customId] : null;
+  if (mode === 'custom' && !custom) return;
+  const meta = mode === 'core' ? PARAM_META[key] : null;
+  $('paramEditTitle').textContent = mode === 'new' ? 'Yeni parametre oluştur' : `Parametreyi değiştir`;
+  $('paramEditHint').textContent = mode === 'core'
+    ? `“${meta.label}” için yeni değeri sayılarla ve diğer parametrelerle dört işlem yaparak hesapla. Yalnızca “${cat.name}” kataloğu etkilenir.`
+    : mode === 'custom'
+      ? `“${custom.name}” parametresini sayılarla ve diğer parametrelerle dört işlem yaparak değiştir. Yalnızca “${cat.name}” kataloğu etkilenir.`
+      : `Sayılar ve bu kataloğun diğer parametreleriyle dört işlem yaparak yeni parametre oluştur. Yalnızca “${cat.name}” kataloğuna eklenir.`;
+  $('paramEditMeta').hidden = mode === 'core';
+  $('paramEditCostRow').hidden = mode === 'core';
+  nameEl.value = custom ? custom.name : ''; unitEl.value = custom ? (custom.unit || '') : '';
+  costEl.checked = custom ? Boolean(custom.addToCost) : false;
+  formulaEl.value = mode === 'core' ? String(num(key)) : custom ? String(Number(custom.value) || 0) : '';
+  errEl.hidden = true; errEl.textContent = '';
+  nameEl.classList.remove('is-invalid'); formulaEl.classList.remove('is-invalid');
+  const vars = paramVariableList();
+  const varMap = {}; vars.forEach(v => { varMap[nameKey(v.label)] = v.value; });
+  $('paramEditChips').innerHTML = vars.map(v => `<button type="button" class="chip-btn" data-chip="${esc(v.label)}">${esc(v.label)} <small>${esc(fmt(v.value, 2))}</small></button>`).join('');
+  const roundFor = value => (meta && meta.step === 1) ? Math.round(value) : Math.round(value * 10000) / 10000;
+  let computed = null;
+  const update = () => {
+    resultEl.classList.remove('is-error');
+    try {
+      const raw = evalFormula(formulaEl.value, varMap);
+      computed = roundFor(raw);
+      const unit = meta ? meta.suffix : unitEl.value.trim();
+      resultEl.innerHTML = `Sonuç: <strong>${esc(fmt(computed, 4).replace(/,?0+$/, '').replace(/,$/, ''))}</strong> ${esc(unit)}${meta && meta.step === 1 && raw !== computed ? ' <small>(tam sayıya yuvarlandı)</small>' : ''}`;
+    } catch (error) {
+      computed = null;
+      resultEl.classList.add('is-error');
+      resultEl.textContent = formulaEl.value.trim() ? error.message : 'Bir değer veya formül yaz; sonuç burada görünecek.';
+    }
+  };
+  update();
+  const close = openDialog(modal, mode === 'core' ? formulaEl : nameEl);
+  modal._cancel = () => close();
+  const insert = text => {
+    const start = formulaEl.selectionStart ?? formulaEl.value.length, end = formulaEl.selectionEnd ?? start;
+    formulaEl.value = formulaEl.value.slice(0, start) + text + formulaEl.value.slice(end);
+    const pos = start + text.length; formulaEl.focus(); formulaEl.setSelectionRange(pos, pos);
+    update();
+  };
+  modal.onclick = event => {
+    const op = event.target.closest('[data-op]'); if (op) { insert(op.dataset.op); return; }
+    const chip = event.target.closest('[data-chip]'); if (chip) insert(`[${chip.dataset.chip}]`);
+  };
+  formulaEl.oninput = update; unitEl.oninput = update;
+  const fail = (message, el) => { errEl.textContent = message; errEl.hidden = false; if (el) { el.classList.add('is-invalid'); el.focus(); } };
+  const submit = () => {
+    errEl.hidden = true; nameEl.classList.remove('is-invalid'); formulaEl.classList.remove('is-invalid');
+    update();
+    if (computed === null) { fail('Formülü düzeltmeden kaydedilemez.', formulaEl); return; }
+    if (mode === 'core') {
+      if (computed < meta.min || computed > meta.max) { fail(`Sonuç ${meta.min} ile ${meta.max} arasında olmalı (şu an ${computed}).`, formulaEl); return; }
+      const el = $(key);
+      if (el) el.value = computed;
+      dirtyParamKeys.add(key);
+      state[key] = computed;
+      queueParamWrite(key, computed);
+      recordParameterChanges();
+      refreshAfterParamChange();
+      close();
+      toast(`“${meta.short}” güncellendi: ${fmt(computed, 2)} ${meta.suffix}`, 'success');
+      return;
+    }
+    const name = normalizeCatalogName(nameEl.value);
+    if (!name) { fail('Parametre adı zorunlu.', nameEl); return; }
+    if (/[\[\]]/.test(name)) { fail('Parametre adında köşeli parantez kullanılamaz.', nameEl); return; }
+    const taken = [...inputIds.map(k => PARAM_META[k].short), ...inputIds.map(k => PARAM_META[k].label), ...customParamsOf(cat).filter(c => c.id !== customId).map(c => c.name)];
+    if (taken.some(t => nameKey(t) === nameKey(name))) { fail('Bu katalogda aynı adda bir parametre var.', nameEl); return; }
+    if (computed < 0 || computed > 1000000000) { fail('Değer 0 ile 1.000.000.000 arasında olmalı.', formulaEl); return; }
+    const id = customId || catalogsRef.child(`${activeCatalogId}/custom`).push().key;
+    const record = {name, unit: unitEl.value.trim(), value: computed, addToCost: costEl.checked, createdAt: custom ? (custom.createdAt || Date.now()) : Date.now()};
+    cat.custom = {...(cat.custom || {}), [id]: record};
+    catalogsRef.child(`${activeCatalogId}/custom/${id}`).set(record).catch(error => cloudError(error, 'parametre kaydetme'));
+    refreshAfterParamChange();
+    close();
+    toast(mode === 'new' ? `“${name}” parametresi oluşturuldu.` : `“${name}” parametresi güncellendi.`, 'success');
+  };
+  $('paramEditCancel').onclick = () => close();
+  $('paramEditOk').onclick = submit;
+  formulaEl.onkeydown = nameEl.onkeydown = unitEl.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); submit(); } };
+}
+
+/* ---------- Parametre paneli olayları (tek sefer, olay delegasyonu) ---------- */
+function bindParamPanel() {
+  const host = $('paramGroups');
+  if (!host) return;
+  host.addEventListener('input', event => {
+    const el = event.target;
+    if (el.dataset.paramKey) {
+      const id = el.dataset.paramKey;
+      if (!validateNumericElement(el, {silent: true})) return;
+      dirtyParamKeys.add(id);
+      state[id] = num(id);
+      renderProducts(); renderSales();
+      queueParamWrite(id, state[id]);
+    } else if (el.dataset.customId) {
+      if (!validateNumericElement(el, {silent: true})) return;
+      const c = catalogs[activeCatalogId] && catalogs[activeCatalogId].custom && catalogs[activeCatalogId].custom[el.dataset.customId];
+      if (c) { c.value = Number(el.value) || 0; renderProducts(); renderSales(); }
+    }
+  });
+  host.addEventListener('change', event => {
+    const el = event.target;
+    if (el.dataset.paramKey) {
+      const id = el.dataset.paramKey;
+      if (!validateNumericElement(el)) { el.value = lastCommittedParams[id] ?? defaults[id]; return; }
+      state[id] = num(id);
+      recordParameterChanges();
+    } else if (el.dataset.customId) {
+      const cid = el.dataset.customId;
+      const c = catalogs[activeCatalogId] && catalogs[activeCatalogId].custom && catalogs[activeCatalogId].custom[cid];
+      if (!validateNumericElement(el)) { if (c) el.value = Number(c.value) || 0; return; }
+      const value = Number(el.value) || 0;
+      if (c) c.value = value;
+      catalogsRef.child(`${activeCatalogId}/custom/${cid}/value`).set(value).catch(error => cloudError(error, 'parametre kaydetme'));
+      renderProducts(); renderSales();
+      toast('Maliyet değişikliği buluta kaydedildi.');
+    }
+  });
+  host.addEventListener('click', event => {
+    const btn = event.target.closest('button');
+    if (!btn) return;
+    if (btn.dataset.paramEdit) openParamDialog({mode: 'core', key: btn.dataset.paramEdit});
+    else if (btn.dataset.paramDelete) deleteCoreParam(btn.dataset.paramDelete);
+    else if (btn.dataset.customEdit) openParamDialog({mode: 'custom', customId: btn.dataset.customEdit});
+    else if (btn.dataset.customDelete) deleteCustomParam(btn.dataset.customDelete);
+  });
+  $('paramRestore')?.addEventListener('click', event => {
+    const btn = event.target.closest('[data-param-restore]');
+    if (btn) restoreCoreParam(btn.dataset.paramRestore);
+  });
+  $('addParamBtn')?.addEventListener('click', () => openParamDialog({mode: 'new'}));
+  $('catalogPickBtn')?.addEventListener('click', openCatalogPicker);
+  $('catalogCreateBtn')?.addEventListener('click', openCatalogCreate);
+  $('productSortSelect')?.addEventListener('change', event => { productSortMode = event.target.value; renderProducts(); });
+}
+
+/* ---------- Parametre ve ürün olayları ---------- */
+bindParamPanel();
 stockInputIds.forEach(id=>{
   const el = $(id); if (!el) return;
   el.addEventListener('input',()=>{ if(!validateNumericElement(el,{silent:true}))return; state[id]=num(id); renderProducts(); queueParamWrite(id, state[id]); });
@@ -2619,7 +3239,7 @@ $('salesRows').addEventListener('change',event=>{
   const box=event.target.closest('[data-select-sale]'); if(!box)return;
   const id=String(box.dataset.selectSale); box.checked?selectedSales.add(id):selectedSales.delete(id); syncBulkToolbars();
 });
-$('productSelectAll')?.addEventListener('change',event=>{state.products.forEach(p=>event.target.checked?selectedProducts.add(String(p.id)):selectedProducts.delete(String(p.id)));renderProducts();});
+$('productSelectAll')?.addEventListener('change',event=>{state.products.filter(p=>productCatalogId(p)===activeCatalogId).forEach(p=>event.target.checked?selectedProducts.add(String(p.id)):selectedProducts.delete(String(p.id)));renderProducts();});
 $('salesSelectAll')?.addEventListener('change',event=>{filteredSales().records.forEach(s=>event.target.checked?selectedSales.add(String(s.id)):selectedSales.delete(String(s.id)));renderSales();});
 $('productBulkClear')?.addEventListener('click',()=>{selectedProducts.clear();renderProducts();});
 $('salesBulkClear')?.addEventListener('click',()=>{selectedSales.clear();renderSales();});
@@ -2664,7 +3284,6 @@ document.addEventListener('keydown',event=>{
 });
 $('addProduct').addEventListener('click',addProduct); $('addProductTop').addEventListener('click',addProduct);
 $('searchInput').addEventListener('input',renderProducts);
-if ($('productSortBtn')) $('productSortBtn').addEventListener('click',cycleProductSort);
 $('saleDate').value=todayISO();
 if ($('stockAddDate')) $('stockAddDate').value=todayISO();
 if ($('stockAddPrice')) $('stockAddPrice').value=state.filamentPrice ?? defaults.filamentPrice;
@@ -4008,7 +4627,7 @@ function savePackageSale(event, cariSale = false) {
         const b = calc(l.p, x);
         return {
           productId: l.p.id, name: l.p.name || 'İsimsiz ürün', qty: l.qty, hours: Number(l.p.hours) || 0,
-          breakdown: {filament:b.filament, electric:b.electric, stand:b.stand, machine:b.machine, wear:b.wear, fire:b.fire, lighter:b.lighter, unit:b.unit}
+          breakdown: {filament:b.filament, electric:b.electric, stand:b.stand, machine:b.machine, wear:b.wear, fire:b.fire, lighter:b.lighter, extra:b.extra, unit:b.unit}
         };
       }),
       capturedAt: new Date().toISOString()
@@ -4654,7 +5273,7 @@ function exportJsonBackup() {
     })
     .catch(error => cloudError(error, 'JSON yedeği'));
 }
-const BACKUP_ALLOWED_KEYS = ['params', 'filamentStock', 'products', 'sales', 'costHistory', 'maintenanceFund', 'maintenanceLogs', 'productionLogs', 'filamentPurchases', 'wasteLogs', 'auth', 'system'];
+const BACKUP_ALLOWED_KEYS = ['params', 'catalogs', 'filamentStock', 'products', 'sales', 'costHistory', 'maintenanceFund', 'maintenanceLogs', 'productionLogs', 'filamentPurchases', 'wasteLogs', 'auth', 'system'];
 function restoreJsonBackup(file) {
   if (!file) return;
   if (!cloudReady || !rootRef) { toast('Bulut bağlantısı olmadan yedek geri yüklenemez.', 'warning'); return; }
@@ -4709,6 +5328,7 @@ function initDataManagementUi() {
 }
 
 /* ---------- Başlangıç ---------- */
+renderParamPanel(true);
 syncInputs();
 lastCommittedParams = clone(params());
 renderProducts();

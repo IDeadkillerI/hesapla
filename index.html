@@ -18,7 +18,7 @@
       if(localStorage.getItem('pc_sidebar')==='collapsed')document.documentElement.setAttribute('data-sb','collapsed');
     }catch(e){document.documentElement.setAttribute('data-theme','dark')}})();
   </script>
-  <link rel="stylesheet" href="style.css?v=20261123-6">
+  <link rel="stylesheet" href="style.css?v=20261205-1">
 </head>
 <body class="auth-locked">
   <div class="app-shell">
@@ -142,32 +142,25 @@
 
       <section class="page-section production-page" id="production">
       <section class="panel" id="inputs">
-        <div class="section-heading"><div><p class="eyebrow">01 / GİRDİLER</p><h2>Maliyet parametreleri</h2><p class="muted">Değerleri değiştirdiğinde ürün maliyetleri otomatik hesaplanır.</p></div><span class="tag">Canlı hesaplama</span></div>
-        <p class="input-group-title">Temel parametreler</p>
-        <div class="inputs-grid">
-          <label class="field"><span>1 kg filament fiyatı <small>TL / kg</small></span><div class="input-wrap"><input id="filamentPrice" type="number" min="0.01" max="1000000" step="0.01" value="700"><b>₺</b></div></label>
-          <label class="field"><span>Stand gramı <small>g</small></span><div class="input-wrap"><input id="standGrams" type="number" min="0" max="100000" step="0.1" value="210"><b>g</b></div></label>
-          <label class="field"><span>Çakmak paket / toplu maliyeti <small>TL</small></span><div class="input-wrap"><input id="lighterCost" type="number" min="0" max="1000000" step="0.01" value="400"><b>₺</b></div></label>
-          <label class="field"><span>Hedef üretim / çakmak adedi <small>adet</small></span><div class="input-wrap"><input id="targetUnits" type="number" min="1" max="100000" step="1" value="48"><b>adet</b></div></label>
-        </div>
-        <p class="input-group-title">Enerji, amortisman, aşınma ve fire</p>
-        <div class="inputs-grid">
-          <label class="field"><span>Fire / başarısız baskı oranı <small>%</small></span><div class="input-wrap"><input id="wasteRate" type="number" min="0" max="90" step="0.5" value="8"><b>%</b></div></label>
-          <label class="field"><span>Yazıcı ortalama gücü <small>Watt</small></span><div class="input-wrap"><input id="printerPower" type="number" min="0.01" max="100000" step="1" value="120"><b>W</b></div></label>
-          <label class="field"><span>Elektrik birim fiyatı <small>TL / kWh</small></span><div class="input-wrap"><input id="energyPrice" type="number" min="0.01" max="10000" step="0.01" value="2.6"><b>₺</b></div></label>
-          <label class="field"><span>Yazıcı / donanım bedeli <small>TL</small></span><div class="input-wrap"><input id="printerPrice" type="number" min="0" max="100000000" step="1" value="18000"><b>₺</b></div></label>
-          <label class="field"><span>Beklenen çalışma ömrü <small>saat</small></span><div class="input-wrap"><input id="printerLifeHours" type="number" min="1" max="1000000" step="1" value="5000"><b>sa</b></div></label>
-          <label class="field"><span>Bakım &amp; yedek parça fonu <small>nozzle, PTFE, PEI, fan · TL / saat</small></span><div class="input-wrap"><input id="wearCost" type="number" min="0" max="10000" step="0.01" value="1.5"><b>₺</b></div></label>
-        </div>
+        <div class="section-heading"><div><p class="eyebrow">01 / GİRDİLER</p><h2>Maliyet parametreleri <span class="catalog-chip" id="paramCatalogChip" title="Bu parametreler yalnızca bu kataloğa aittir"></span></h2><p class="muted">Bu parametreler yalnızca seçili kataloğa aittir; diğer katalogları etkilemez. Değerleri değiştirdiğinde bu kataloğun ürün maliyetleri otomatik hesaplanır.</p></div><div class="heading-actions"><span class="tag">Canlı hesaplama</span><button class="btn btn-primary" id="addParamBtn" type="button"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Parametre ekle</button></div></div>
+        <div id="paramGroups"></div>
+        <div class="param-restore" id="paramRestore" hidden></div>
         <div class="formula-strip"><span>Filament gram fiyatı <strong id="gramPrice">₺0,70 / g</strong></span><span>Standın toplam filament maliyeti <strong id="standTotal">₺147,00</strong></span><span>Çakmak başına maliyet <strong id="lighterUnit">₺8,33</strong></span><span>Fire çarpanı <strong id="wasteFactor">×1,08</strong></span><span>Saatlik enerji <strong id="hourlyEnergy">₺0,31 / saat</strong></span><span>Saatlik amortisman <strong id="hourlyDep">₺3,60 / saat</strong></span><span>Saatlik aşınma <strong id="hourlyWear">₺1,50 / saat</strong></span></div>
         <p class="note input-note">Süreye bağlı giderler adet başına hesaplanır: <strong>(baskı süresi ÷ adet) × saatlik birim maliyet</strong>. Elektrikte saatlik maliyet <strong>yazıcı gücü (kW) × kWh fiyatı</strong>, amortismanda <strong>yazıcı bedeli ÷ beklenen ömür</strong>, aşınmada <strong>bakım fonu (TL/saat)</strong> kullanılır. Baskı süresi girilmeyen ürünlerde bu kalemler sıfır sayılır.</p>
       </section>
 
       <section class="panel" id="products">
         <div class="section-heading product-heading"><div><p class="eyebrow">02 / ÜRÜNLER</p><h2>Ürün maliyet tablosu</h2><p class="muted">Adet, toplam gram, partinin toplam baskı süresi ve satış fiyatını gir. Süreye bağlı giderler adede bölünerek birim maliyet ve tahmini kâr otomatik hesaplanır.</p></div><button class="btn btn-primary" id="addProduct"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Yeni ürün</button></div>
-        <div class="table-toolbar"><div class="searchbox"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><input id="searchInput" placeholder="Ürün ara..."></div><div class="toolbar-right"><button class="btn btn-ghost sort-btn" id="productSortBtn" type="button" title="Ürünleri sırala" aria-live="polite">Sırala: Varsayılan</button><span class="muted" id="rowCount">2 ürün</span></div></div>
+        <div class="catalog-bar" id="catalogBar">
+          <div class="catalog-current"><span class="catalog-label">Aktif katalog</span><strong id="catalogCurrentName">…</strong><small id="catalogCurrentCount"></small></div>
+          <div class="catalog-actions">
+            <button class="btn btn-ghost" id="catalogPickBtn" type="button" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></svg>Katalog seç</button>
+            <button class="btn btn-primary" id="catalogCreateBtn" type="button" aria-haspopup="dialog"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Katalog oluştur</button>
+          </div>
+        </div>
+        <div class="table-toolbar"><div class="searchbox"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><input id="searchInput" placeholder="Ürün ara..."></div><div class="toolbar-right"><label class="sort-select" for="productSortSelect"><span>Sırala</span><select id="productSortSelect" aria-label="Ürünleri sırala"><option value="default">Varsayılan</option><option value="name-asc">İsim: A → Z</option><option value="name-desc">İsim: Z → A</option><option value="stock-asc">Stok: Azdan çoka</option><option value="stock-desc">Stok: Çoktan aza</option><option value="cost-desc">Maliyet: Çoktan aza</option><option value="cost-asc">Maliyet: Azdan çoka</option></select></label><span class="muted" id="rowCount">2 ürün</span></div></div>
         <div class="bulk-toolbar" id="productBulkToolbar" hidden><span id="productBulkCount">0 ürün seçildi</span><label class="bulk-raise">Zam (%) <input id="productBulkPercent" type="number" min="0" max="500" step="0.1" value="10"></label><button class="btn btn-ghost" id="productBulkRaise" type="button">Fiyatları güncelle</button><button class="btn btn-danger" id="productBulkDelete" type="button">Seçilenleri sil</button><button class="btn btn-ghost" id="productBulkClear" type="button">Seçimi temizle</button></div><div class="table-wrap"><table>
-          <thead><tr><th><input type="checkbox" id="productSelectAll" aria-label="Tüm ürünleri seç"></th><th>Fotoğraf</th><th>Ürün adı</th><th>Adet</th><th>Toplam gram</th><th>Baskı süresi (saat)</th><th>Gram / adet</th><th>Renkler</th><th>Filament / adet</th><th>Elektrik / adet</th><th>Stand / adet</th><th>Amortisman / adet</th><th>Aşınma / adet</th><th>Fire payı / adet</th><th>Çakmak / adet</th><th>Birim maliyet</th><th>Satış fiyatı</th><th>Birim kâr</th><th>Toplam maliyet</th><th></th></tr></thead>
+          <thead><tr><th><input type="checkbox" id="productSelectAll" aria-label="Tüm ürünleri seç"></th><th>Fotoğraf</th><th>Ürün adı</th><th>Adet</th><th>Toplam gram</th><th>Baskı süresi (saat)</th><th>Gram / adet</th><th>Renkler</th><th>Filament / adet</th><th>Elektrik / adet</th><th>Stand / adet</th><th>Amortisman / adet</th><th>Aşınma / adet</th><th>Fire payı / adet</th><th>Çakmak / adet</th><th id="thExtra" hidden>Ek gider / adet</th><th>Birim maliyet</th><th>Satış fiyatı</th><th>Birim kâr</th><th>Toplam maliyet</th><th></th></tr></thead>
           <tbody id="productRows"></tbody>
         </table></div>
         <div class="table-footer"><span>Ürünler Firebase Realtime Database'de canlı olarak saklanır ve tüm cihazlara anlık yansır.</span><strong id="totalFooter">Toplam maliyet: ₺0,00</strong></div>
@@ -613,6 +606,79 @@
       </div>
     </section>
   </div>
+
+  <!-- Katalog seç -->
+  <div class="confirm-backdrop" id="catalogPickModal" hidden>
+    <section class="confirm-card catalog-card" role="dialog" aria-modal="true" aria-labelledby="catalogPickTitle">
+      <h3 id="catalogPickTitle">Katalog seç</h3>
+      <p>Seçtiğin katalogda yalnızca o kataloğa ait ürünler ve parametreler görünür.</p>
+      <div class="catalog-list" id="catalogPickList" role="listbox" aria-label="Kataloglar"></div>
+      <div class="confirm-actions">
+        <button class="btn btn-ghost" id="catalogPickCreate" type="button">+ Yeni katalog</button>
+        <button class="btn btn-primary" id="catalogPickClose" type="button">Kapat</button>
+      </div>
+    </section>
+  </div>
+  <!-- Katalog oluştur -->
+  <div class="confirm-backdrop" id="catalogCreateModal" hidden>
+    <section class="confirm-card catalog-card" role="dialog" aria-modal="true" aria-labelledby="catalogCreateTitle">
+      <h3 id="catalogCreateTitle">Katalog oluştur</h3>
+      <p>Yeni katalog, seçtiğin kataloğun parametrelerini ve hesaplama şeklini kopyalayarak başlar. Sonrasında tamamen bağımsızdır; birinde yaptığın değişiklik diğerini etkilemez.</p>
+      <label class="field"><span>Katalog adı</span><input id="catalogCreateName" maxlength="40" autocomplete="off" placeholder="Örn. Anahtarlık"></label>
+      <label class="field"><span>Parametreleri şuradan kopyala</span><select id="catalogCreateSource"></select></label>
+      <p class="form-error" id="catalogCreateError" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button class="btn btn-ghost" id="catalogCreateCancel" type="button">Vazgeç</button>
+        <button class="btn btn-primary" id="catalogCreateOk" type="button">Oluştur</button>
+      </div>
+    </section>
+  </div>
+  <!-- Yeni ürün: katalog zorunlu -->
+  <div class="confirm-backdrop" id="productCatalogModal" hidden>
+    <section class="confirm-card catalog-card" role="dialog" aria-modal="true" aria-labelledby="productCatalogTitle" aria-describedby="productCatalogInfo">
+      <h3 id="productCatalogTitle">Ürün hangi kataloğa eklensin?</h3>
+      <p id="productCatalogInfo">Her ürün bir kataloğa ait olmak zorundadır. Listeden seç veya yeni bir katalog adı yaz.</p>
+      <div id="productCatalogStep1">
+        <label class="field"><span>Katalog</span><input id="productCatalogName" list="productCatalogList" maxlength="40" autocomplete="off" placeholder="Örn. Çakmak Kılıfı" aria-required="true"></label>
+        <datalist id="productCatalogList"></datalist>
+        <p class="form-error" id="productCatalogError" role="alert" hidden></p>
+      </div>
+      <div class="catalog-ask" id="productCatalogStep2" hidden><strong id="productCatalogAsk"></strong></div>
+      <div class="confirm-actions">
+        <button class="btn btn-ghost" id="productCatalogCancel" type="button">Vazgeç</button>
+        <button class="btn btn-primary" id="productCatalogOk" type="button">Devam</button>
+      </div>
+    </section>
+  </div>
+  <!-- Parametre değiştir / ekle -->
+  <div class="confirm-backdrop" id="paramEditModal" hidden>
+    <section class="confirm-card catalog-card param-modal" role="dialog" aria-modal="true" aria-labelledby="paramEditTitle" aria-describedby="paramEditHint">
+      <h3 id="paramEditTitle">Parametre</h3>
+      <p id="paramEditHint"></p>
+      <div class="param-edit-meta" id="paramEditMeta">
+        <label class="field"><span>Parametre adı</span><input id="paramEditName" maxlength="30" autocomplete="off" placeholder="Örn. Kutu maliyeti"></label>
+        <label class="field"><span>Birim <small>isteğe bağlı</small></span><input id="paramEditUnit" maxlength="12" autocomplete="off" placeholder="TL, g, adet…"></label>
+      </div>
+      <label class="field"><span>Değer veya formül</span><input id="paramEditFormula" autocomplete="off" spellcheck="false" placeholder="Örn. [Stand gramı] * 2 + 10"></label>
+      <div class="formula-ops" role="group" aria-label="İşlem düğmeleri">
+        <button type="button" class="op-btn" data-op=" + " aria-label="Topla">+</button>
+        <button type="button" class="op-btn" data-op=" - " aria-label="Çıkar">−</button>
+        <button type="button" class="op-btn" data-op=" * " aria-label="Çarp">×</button>
+        <button type="button" class="op-btn" data-op=" / " aria-label="Böl">÷</button>
+        <button type="button" class="op-btn" data-op="(" aria-label="Parantez aç">(</button>
+        <button type="button" class="op-btn" data-op=")" aria-label="Parantez kapat">)</button>
+      </div>
+      <p class="chips-title">Bu kataloğun parametreleri <small>(formüle eklemek için dokun)</small></p>
+      <div class="formula-chips" id="paramEditChips"></div>
+      <div class="formula-result" id="paramEditResult" aria-live="polite"></div>
+      <label class="check-row" id="paramEditCostRow"><input type="checkbox" id="paramEditAddCost"><span>Adet başına maliyete ekle <small>(değer, her ürünün birim maliyetine TL olarak eklenir)</small></span></label>
+      <p class="form-error" id="paramEditError" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button class="btn btn-ghost" id="paramEditCancel" type="button">Vazgeç</button>
+        <button class="btn btn-primary" id="paramEditOk" type="button">Kaydet</button>
+      </div>
+    </section>
+  </div>
   <!-- SheetJS yereldir (vendor/xlsx.full.min.js) ve yalnızca Excel dışa aktarımında
        script.js tarafından isteğe bağlı yüklenir. CDN kullanılmadığı için tarayıcı
        gizlilik/tracking koruması depolama erişimini engellemez. -->
@@ -620,6 +686,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="firebase-config.js"></script>
   <!-- Sürüm parametresi, tarayıcının eski script.js önbelleğini kullanmasını engeller. -->
-  <script src="script.js?v=20261123-6"></script>
+  <script src="script.js?v=20261205-1"></script>
 </body>
 </html>
