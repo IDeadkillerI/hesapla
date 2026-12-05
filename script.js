@@ -1876,6 +1876,30 @@ function syncProductSortButton() {
   const sel = $('productSortSelect');
   if (sel && sel.value !== productSortMode) sel.value = productSortMode;
 }
+// Aktif katalogda silinen parametrelerin sütunları ve özet kutucukları gizlenir (0 olarak gösterilmez).
+function applyDeletedParamVisibility(table) {
+  const hiddenParams = (catalogs[activeCatalogId] && catalogs[activeCatalogId].hidden) || {};
+  const gone = keys => keys.some(k => hiddenParams[k]);
+  const columns = {
+    'Elektrik / adet': ['printerPower', 'energyPrice'],
+    'Stand / adet': ['standGrams'],
+    'Amortisman / adet': ['printerPrice', 'printerLifeHours'],
+    'Aşınma / adet': ['wearCost'],
+    'Fire payı / adet': ['wasteRate'],
+    'Çakmak / adet': ['lighterCost']
+  };
+  if (table) {
+    [...table.querySelectorAll('thead th')].forEach((th, i) => {
+      const keys = columns[th.textContent.trim()];
+      if (!keys) return;
+      const hide = gone(keys);
+      th.hidden = hide;
+      table.querySelectorAll('tbody tr.product-row').forEach(tr => { if (tr.children[i]) tr.children[i].hidden = hide; });
+    });
+  }
+  const chips = {standTotal: ['standGrams'], lighterUnit: ['lighterCost'], wasteFactor: ['wasteRate'], hourlyEnergy: ['printerPower', 'energyPrice'], hourlyDep: ['printerPrice', 'printerLifeHours'], hourlyWear: ['wearCost']};
+  Object.entries(chips).forEach(([id, keys]) => { const el = $(id); if (el && el.parentElement) el.parentElement.hidden = gone(keys); });
+}
 function renderProducts() {
   const x = params();
   const rates = hourlyRates(x);
@@ -1929,6 +1953,7 @@ function renderProducts() {
     empty.innerHTML = `<td colspan="22" data-label="">${query ? 'Aramaya uyan ürün yok.' : `“${esc(catalogName(activeCatalogId))}” kataloğunda henüz ürün yok. “Yeni ürün” ile ekleyebilirsin.`}</td>`;
     rows.appendChild(empty);
   }
+  applyDeletedParamVisibility(rows.closest('table'));
   refreshTableLabels(rows.closest('table')); syncBulkToolbars();
   const all = state.products.map(p=>({p,c:calc(p,x)}));
   // Maliyet analizi yalnızca FİİLEN ÜRETİLMİŞ ürünleri yansıtır: ürünün hazır mamul
