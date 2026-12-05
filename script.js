@@ -2121,7 +2121,7 @@ function renderInventory() {
     alerts.push(['warn',`"${item.p.name || 'İsimsiz ürün'}" için ${reason} ${fmt(item.producible,0)} adede yetiyor; plan ${fmt(item.qty,0)} adet.`]);
   });
   if (!alerts.length) alerts.push(['ok','Stok, mevcut üretim planını karşılamaya yeterli görünüyor.']);
-  $('stockAlerts').innerHTML = alerts.map(([type,text])=>`<div class="alert-item ${type}"><span class="alert-dot"></span><p>${esc(text)}</p></div>`).join('');
+  if ($('stockAlerts')) $('stockAlerts').innerHTML = alerts.map(([type,text])=>`<div class="alert-item ${type}"><span class="alert-dot"></span><p>${esc(text)}</p></div>`).join('');
 
 
   // --- Enflasyon özeti ---
