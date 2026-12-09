@@ -121,6 +121,9 @@ let maintenanceLogsRef = null;
 let productionLogsRef = null;
 let filamentPurchasesRef = null;
 let wasteLogsRef = null;
+let readyPackagesRef = null;
+// Hazır paketler (printcost/readyPackages): adı olan, tekrar kullanılabilir ürün listeleri.
+let readyPackages = [];
 // Filament alımları (printcost/filamentPurchases): her alım bir gider kaydıdır.
 let filamentPurchases = [];
 // Atık filament / hatalı baskı kayıtları (printcost/wasteLogs): gram stoğu düşer,
@@ -185,6 +188,7 @@ function initFirebase() {
     productionLogsRef = rootRef.child('productionLogs');
     filamentPurchasesRef = rootRef.child('filamentPurchases');
     wasteLogsRef = rootRef.child('wasteLogs');
+    readyPackagesRef = rootRef.child('readyPackages');
     presenceRef = rootRef.child('system/presence');
     cloudReady = true;
     const banner = $('cloudBanner');
@@ -287,6 +291,15 @@ function attachCloudListeners() {
     refreshCariAlerts();
   }, error => cloudError(error, 'satışları okuma'));
 
+  // Hazır paketler
+  if (readyPackagesRef) readyPackagesRef.on('value', snap => {
+    const value = snap.val() || {};
+    readyPackages = Object.entries(value)
+      .map(([id, pkg]) => ({id, ...pkg}))
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'tr'));
+    renderReadyPackages();
+  }, error => cloudError(error, 'hazır paketleri okuma'));
+
   // Maliyet / fiyat geçmişi
   historyRef.on('value', snap => {
     const value = snap.val() || {};
@@ -331,6 +344,7 @@ function attachCloudListeners() {
     productionLogs = Object.entries(value)
       .map(([id, log]) => ({id, ...log}))
       .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+    renderProducts();   // maliyet kartları ve analiz, üretim kayıtlarından hesaplanır
     if ($('productDetailModal') && !$('productDetailModal').hidden) renderProductDetail();
   }, error => cloudError(error, 'üretim kayıtlarını okuma'));
 
@@ -1900,6 +1914,13 @@ function applyDeletedParamVisibility(table) {
   const chips = {standTotal: ['standGrams'], lighterUnit: ['lighterCost'], wasteFactor: ['wasteRate'], hourlyEnergy: ['printerPower', 'energyPrice'], hourlyDep: ['printerPrice', 'printerLifeHours'], hourlyWear: ['wearCost']};
   Object.entries(chips).forEach(([id, keys]) => { const el = $(id); if (el && el.parentElement) el.parentElement.hidden = gone(keys); });
 }
+// Bir ürünün bugüne kadar ÜRETİLEN toplam adedi (üretim kayıtlarından). Satış mamul stoğu düşürse de
+// bu değer azalmaz; üretim geri alınırsa kayıt silindiği için düşer. Üretim kaydı olmayan eski
+// ürünlerde (kayıt öncesi) hazır mamul stoğu alt sınır olarak kullanılır.
+function producedQtyOf(product) {
+  const logged = productionLogs.reduce((sum, log) => sameProductId(log.productId, product.id) ? sum + (Math.max(0, Number(log.qty)) || 0) : sum, 0);
+  return Math.max(logged, readyStockOf(product));
+}
 function renderProducts() {
   const x = params();
   const rates = hourlyRates(x);
@@ -1956,11 +1977,11 @@ function renderProducts() {
   applyDeletedParamVisibility(rows.closest('table'));
   refreshTableLabels(rows.closest('table')); syncBulkToolbars();
   const all = state.products.map(p=>({p,c:calc(p,x)}));
-  // Maliyet analizi yalnızca FİİLEN ÜRETİLMİŞ ürünleri yansıtır: ürünün hazır mamul
-  // stoğu (readyStock) kaç adet ise maliyet o adet üzerinden hesaplanır. Hiç üretim
-  // yapılmadıysa tüm kalemler 0 kalır.
+  // Maliyet analizi FİİLEN ÜRETİLMİŞ ürünleri yansıtır: maliyet, üretim kayıtlarındaki toplam
+  // üretilen adet üzerinden hesaplanır; satış sonrası stok 0'a düşse de maliyet silinmez.
+  // Hiç üretim yapılmadıysa tüm kalemler 0 kalır.
   const produced = all
-    .map(item => ({...item, producedQty: readyStockOf(item.p)}))
+    .map(item => ({...item, producedQty: producedQtyOf(item.p)}))
     .filter(item => item.producedQty > 0);
   const units = produced.reduce((sum,item)=>sum+item.producedQty,0);
   const total = produced.reduce((sum,item)=>sum+item.c.unit*item.producedQty,0);
@@ -1969,11 +1990,12 @@ function renderProducts() {
   const catProduced = produced.filter(inActiveCatalog);
   const activeName = catalogName(activeCatalogId);
   $('statProducts').textContent = all.filter(inActiveCatalog).length;
-  $('statUnits').textContent = fmt(catProduced.reduce((sum,item)=>sum+item.producedQty,0),0);
   $('statCost').textContent = money(catProduced.reduce((sum,item)=>sum+item.c.unit*item.producedQty,0));
   if ($('statProductsCaption')) $('statProductsCaption').textContent = `${activeName} kataloğundaki ürünler`;
+  // Hazır mamul stoğu kartı canlı stoğu gösterir (maliyet kartından ayrı hesaplanır).
+  $('statUnits').textContent = fmt(all.filter(inActiveCatalog).reduce((sum,item)=>sum+readyStockOf(item.p),0),0);
   if ($('statUnitsCaption')) $('statUnitsCaption').textContent = `${activeName} · hazır mamul stok adedi`;
-  if ($('statCostCaption')) $('statCostCaption').textContent = `${activeName} · stoktaki ürünlerin maliyeti`;
+  if ($('statCostCaption')) $('statCostCaption').textContent = `${activeName} · üretilen ürünlerin maliyeti`;
   const plannedTotal = all.reduce((sum,item)=>sum+item.c.total,0);
   const catalogTotal = all.filter(item => productCatalogId(item.p) === activeCatalogId).reduce((sum,item)=>sum+item.c.total,0);
   $('totalFooter').textContent = `${catalogName(activeCatalogId)} · toplam maliyet: ${money(catalogTotal)}`;
@@ -2009,8 +2031,8 @@ function renderProducts() {
   }
   if ($('costChartCaption')) {
     $('costChartCaption').textContent = produced.length
-      ? `Stokta üretilmiş ${fmt(units,0)} adet ürünün güncel maliyeti. Üretim yoksa değer 0 olur.`
-      : 'Stokta üretilmiş ürün yok; hiç üretim yapılmadığı için maliyet 0.';
+      ? `Bugüne kadar üretilen ${fmt(units,0)} adet ürünün güncel maliyeti (satılmış olsalar da dahildir). Üretim yoksa değer 0 olur.`
+      : 'Üretilmiş ürün yok; hiç üretim yapılmadığı için maliyet 0.';
   }
   // Üretilen ürünlerin maliyet tablosu (maliyet analizi sayfası).
   const producedRows = $('producedCostRows');
@@ -2430,12 +2452,15 @@ function renderSales() {
   });
   $('statProfit').textContent = money(catProfit);
   $('statProfitCaption').textContent = catSales ? `${catalogName(activeCatalogId)} · ${catSales} satış kaydından` : `${catalogName(activeCatalogId)} · henüz satış kaydı yok`;
-  $('salesEmpty').style.display = records.length ? 'none' : 'block';
-  $('salesRows').innerHTML = records.map(s=>{
+  // Arama açıksa tablo tüm dönemlerde arar; üstteki kartlar seçili döneme göre kalır.
+  const tableRecords = visibleSalesRecords(records);
+  updateSalesSearchInfo(tableRecords.length);
+  $('salesEmpty').style.display = tableRecords.length ? 'none' : 'block';
+  $('salesRows').innerHTML = tableRecords.map(s=>{
     const cariPending = isCariPending(s);
     const dash = '<span class="muted">—</span>';
     const moneyCell = value => cariPending ? dash : money(value);
-    const rowActions = `<div class="sale-actions"><button class="detail-btn" data-sale-detail="${esc(s.id)}" type="button">Fiyat detayı</button>${!cariPending && s.type==='package' ? `<button class="detail-btn resell-btn" data-sale-resell="${esc(s.id)}" type="button">Tekrar sat</button>` : ''}${cariPending ? `<button class="detail-btn cari-postpone-btn" data-sale-postpone="${esc(s.id)}" type="button" title="Vade tarihini ileri bir tarihe ertele">Tarihi ertele</button><button class="detail-btn cari-realize-btn" data-sale-realize="${esc(s.id)}" type="button">Satışı gerçekleştir</button>` : ''}</div>`;
+    const rowActions = `<div class="sale-actions"><button class="detail-btn" data-sale-detail="${esc(s.id)}" type="button">Fiyat detayı</button><button class="detail-btn edit-btn" data-sale-edit="${esc(s.id)}" type="button" title="Ürünleri, fiyatı, adedi ve diğer bilgileri düzenle">İçeriği düzenle</button><button class="detail-btn resell-btn" data-sale-resell="${esc(s.id)}" type="button" title="Bu satışın içeriğiyle yeni satış formunu doldur">${cariPending ? 'Satışı tekrar et' : 'Tekrar sat'}</button>${cariPending ? `<button class="detail-btn cari-postpone-btn" data-sale-postpone="${esc(s.id)}" type="button" title="Vade tarihini ileri bir tarihe ertele">Tarihi ertele</button><button class="detail-btn cari-realize-btn" data-sale-realize="${esc(s.id)}" type="button">Satışı gerçekleştir</button>` : ''}</div>`;
     const lastCell = cariPending
       ? `<button class="delete-btn cari-cancel-btn" data-sale-cari-cancel="${esc(s.id)}" title="Cari satışı iptal et" aria-label="Cari satışı iptal et">Cari satış iptal</button>`
       : `<button class="delete-btn" data-sale-delete="${esc(s.id)}" title="Satış kaydını sil" aria-label="Satış kaydını sil">×</button>`;
@@ -2446,6 +2471,7 @@ function renderSales() {
   refreshTableLabels($('salesRows')?.closest('table')); syncBulkToolbars();
   renderCostHistory();
   renderSalesChart();
+  renderReadyPackages();
 }
 function snapshotForSale(product, _ignored) {
   const x = catalogParamsOf(productCatalogId(product));
@@ -3279,6 +3305,8 @@ $('productRows').addEventListener('click',event=>{
 $('salesRows').addEventListener('click',event=>{
   const detailButton=event.target.closest('[data-sale-detail]');
   if(detailButton){showSaleDetails(detailButton.dataset.saleDetail);return;}
+  const editButton=event.target.closest('[data-sale-edit]');
+  if(editButton){openSaleEdit(editButton.dataset.saleEdit);return;}
   const resellButton=event.target.closest('[data-sale-resell]');
   if(resellButton){openRepackageSale(resellButton.dataset.saleResell);return;}
   const postponeButton=event.target.closest('[data-sale-postpone]');
@@ -3337,7 +3365,7 @@ $('salesRows').addEventListener('change',event=>{
   const id=String(box.dataset.selectSale); box.checked?selectedSales.add(id):selectedSales.delete(id); syncBulkToolbars();
 });
 $('productSelectAll')?.addEventListener('change',event=>{state.products.filter(p=>productCatalogId(p)===activeCatalogId).forEach(p=>event.target.checked?selectedProducts.add(String(p.id)):selectedProducts.delete(String(p.id)));renderProducts();});
-$('salesSelectAll')?.addEventListener('change',event=>{filteredSales().records.forEach(s=>event.target.checked?selectedSales.add(String(s.id)):selectedSales.delete(String(s.id)));renderSales();});
+$('salesSelectAll')?.addEventListener('change',event=>{visibleSalesRecords().forEach(s=>event.target.checked?selectedSales.add(String(s.id)):selectedSales.delete(String(s.id)));renderSales();});
 $('productBulkClear')?.addEventListener('click',()=>{selectedProducts.clear();renderProducts();});
 $('salesBulkClear')?.addEventListener('click',()=>{selectedSales.clear();renderSales();});
 $('productBulkRaise')?.addEventListener('click',async()=>{
@@ -4194,7 +4222,7 @@ function initLoginForm() {
     }
   });
 }
-function initUi() { initThemeBar(); initSidebarToggle(); initLoginForm(); initSalesChartUi(); initPackageUi(); initMaintenanceUi(); initDataManagementUi(); }
+function initUi() { initThemeBar(); initSidebarToggle(); initLoginForm(); initSalesChartUi(); initPackageUi(); initReadyPackageUi(); initSalesSearchUi(); initSaleEditUi(); initMaintenanceUi(); initDataManagementUi(); }
 
 /* =========================================================
  * ARKA PLAN ŞEFFAFLAŞTIRMA (ürün fotoğrafları)
@@ -4662,6 +4690,7 @@ function updatePackageSummary() {
 }
 // Ürün listesi değişince (ekleme, silme, yeniden adlandırma) satırları yeniler; aksi halde yalnızca özeti.
 function syncPackageProducts() {
+  if (typeof syncReadyPackageProducts === 'function') syncReadyPackageProducts();
   if (!$('pkgItemRows')) return;
   const sig = state.products.map(p => `${p.id}:${p.name || ''}:${productCatalogId(p)}`).join('|') + '#' + catalogList().map(c => `${c.id}:${c.name}`).join('|');
   if (sig !== PKG.sig) {
@@ -4673,15 +4702,17 @@ function syncPackageProducts() {
   }
 }
 function setSaleMode(mode) {
-  const pkgOn = mode === 'package';
-  $('saleForm').hidden = pkgOn;
+  const pkgOn = mode === 'package', rpOn = mode === 'readypkg';
+  $('saleForm').hidden = pkgOn || rpOn;
   $('packageForm').hidden = !pkgOn;
+  if ($('readyPackagePanel')) $('readyPackagePanel').hidden = !rpOn;
   document.querySelectorAll('[data-sale-mode]').forEach(btn => {
     const on = btn.dataset.saleMode === mode;
     btn.classList.toggle('active', on); btn.setAttribute('aria-selected', String(on));
   });
   syncSlidingPills();
   if (pkgOn) syncPackageProducts();
+  if (rpOn) { renderReadyPackageRows(); renderReadyPackages(); }
 }
 function showCariDateError() {
   const modal = $('cariErrorModal');
@@ -5029,13 +5060,41 @@ function showPackageDetails(sale) {
     <div class="detail-total"><span>Paket satış fiyatı<strong>${money(sale.unitPrice)}</strong></span><span>Paket adedi<strong>${fmt(sale.qty, 0)}</strong></span><span>Toplam ciro<strong>${money(sale.revenue)}</strong></span><span>Toplam maliyet<strong>${money(sale.totalCost)}</strong></span><span>Bu satışın net kârı<strong>${money(sale.profit)}</strong></span></div>`;
   $('saleDetailModal').hidden = false;
 }
-/* Geçmiş bir paket satışını yeniden satışa hazırlar.
-   Yeni kayıt oluşturmaz: paket formunu eski içerikle doldurup düzenlemeye açar.
-   Kullanıcı ürün ekleyip çıkarabilir, adetleri ve fiyatı değiştirebilir; kayıt
-   yalnızca form gönderildiğinde (savePackageSale) mamul stoktan düşülerek yazılır. */
-function openRepackageSale(saleId) {
+/* Geçmiş (veya bekleyen cari) bir satışı yeniden satışa hazırlar.
+   Yeni kayıt oluşturmaz: ilgili formu eski içerikle doldurur ve düzenlemeye açar.
+   Kullanıcı içeriği, adedi ve fiyatı değiştirebilir; kayıt yalnızca form gönderildiğinde
+   (savePackageSale / saveSale) mamul stoktan düşülerek yazılır. Başlamadan önce teyit istenir. */
+async function openRepackageSale(saleId) {
   const sale = sales.find(item => String(item.id) === String(saleId));
-  if (!sale || sale.type !== 'package') { toast('Yalnızca paket satışları yeniden satılabilir.', 'warning'); return; }
+  if (!sale) { toast('Tekrar edilecek satış bulunamadı.', 'warning'); return; }
+  const isPackage = sale.type === 'package';
+  const label = sale.productName || (isPackage ? 'Paket' : 'Ürün');
+  const ok = await confirmDialog({
+    title: 'Satışı tekrar et',
+    message: `“${label}” satışının içeriği ${isPackage ? 'Paket Satış Ekle' : 'Tekli satış'} formuna aktarılacak. Bu adımda kayıt oluşmaz; formu kontrol edip kaydettiğinde yeni satış oluşur. Devam edilsin mi?`,
+    confirmText: 'Formu doldur'
+  });
+  if (!ok) return;
+  if (!isPackage) {
+    const product = productById(sale.productId);
+    if (!product) { toast('Bu satıştaki ürün silinmiş; tekrar satış formu doldurulamadı.', 'warning'); return; }
+    setSaleMode('single');
+    if ($('saleCatalogFilter')) $('saleCatalogFilter').value = 'all';
+    if ($('saleProductSearch')) $('saleProductSearch').value = '';
+    renderSaleProductOptions();
+    $('saleProduct').value = product.id;
+    $('saleCustomer').value = String(sale.customerName || '').trim();
+    $('saleQty').value = Math.max(1, Math.floor(Number(sale.qty)) || 1);
+    $('salePrice').value = Math.max(0, Number(sale.unitPrice) || 0);
+    $('saleDate').value = todayISO();
+    $('saleNote').value = '';
+    const sform = $('saleForm');
+    sform.classList.add('is-editing');
+    setTimeout(() => sform.classList.remove('is-editing'), 1600);
+    sform.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    toast('Tekrar satış formu açıldı. İstersen adet ve fiyatı değiştir; kaydedince yeni satış oluşur.', 'info', { title: 'Yeniden satış hazırlığı', duration: 6500 });
+    return;
+  }
   const sourceItems = packageItemsOf(sale);
   const missing = [];
   const items = sourceItems.map(item => {
@@ -5409,7 +5468,7 @@ function exportJsonBackup() {
     })
     .catch(error => cloudError(error, 'JSON yedeği'));
 }
-const BACKUP_ALLOWED_KEYS = ['params', 'catalogs', 'filamentStock', 'products', 'sales', 'costHistory', 'maintenanceFund', 'maintenanceLogs', 'productionLogs', 'filamentPurchases', 'wasteLogs', 'auth', 'system'];
+const BACKUP_ALLOWED_KEYS = ['params', 'catalogs', 'filamentStock', 'products', 'sales', 'costHistory', 'maintenanceFund', 'maintenanceLogs', 'productionLogs', 'filamentPurchases', 'wasteLogs', 'readyPackages', 'auth', 'system'];
 function restoreJsonBackup(file) {
   if (!file) return;
   if (!cloudReady || !rootRef) { toast('Bulut bağlantısı olmadan yedek geri yüklenemez.', 'warning'); return; }
@@ -5462,6 +5521,698 @@ function initDataManagementUi() {
   }
   $('restoreJsonBtn')?.addEventListener('click', () => { if (input) input.click(); });
 }
+
+/* =========================================================
+ * HAZIR PAKET — adı olan, tekrar kullanılabilir ürün listeleri
+ * Veri: printcost/readyPackages/{pushId} = { name, items:[{productId, name, qty}], createdAt, updatedAt }
+ * Hazır paket yalnızca bir şablondur: stok düşmez, ciro/kâr oluşmaz. "Satışa ekle" paketin
+ * içeriğini Paket Satış Ekle formuna aktarır; asıl satış orada kaydedilir.
+ * Kaydetme, güncelleme, silme ve satışa ekleme adımlarının hepsi teyit ister.
+ * ========================================================= */
+const RP = { items: [{productId: '', qty: 1}], editingId: null, sig: null };
+
+function readyPackageItemsOf(pkg) {
+  const value = pkg && pkg.items;
+  const list = Array.isArray(value) ? value : (value && typeof value === 'object' ? Object.values(value) : []);
+  return list.filter(Boolean).map(item => ({
+    productId: String(item.productId ?? ''),
+    name: String(item.name ?? 'Ürün'),
+    qty: Math.max(1, Math.floor(Number(item.qty)) || 1)
+  }));
+}
+function rpResolveProduct(item) {
+  return productById(item.productId)
+    || (() => { const same = state.products.filter(p => (p.name || '') === item.name); return same.length === 1 ? same[0] : undefined; })();
+}
+function renderReadyPackageRows() {
+  const wrap = $('rpItemRows');
+  if (!wrap) return;
+  fillCatalogFilter($('rpCatalogFilter'));
+  const filterId = $('rpCatalogFilter')?.value || 'all', query = $('rpProductSearch')?.value || '';
+  const optionsFor = keepId => {
+    if (!state.products.length) return '<option value="">Önce ürün ekle</option>';
+    const {html, count} = saleProductOptions({catalogId: filterId, query, keepId});
+    return `<option value="">${count ? 'Ürün seç…' : 'Aramaya uyan ürün yok'}</option>${html}`;
+  };
+  wrap.innerHTML = RP.items.map((item, i) => `<div class="pkg-item-row" data-rp-row="${i}">
+    <select data-rp-field="productId" aria-label="Hazır pakete dahil ürün">${optionsFor(item.productId)}</select>
+    <input type="number" min="1" max="100000" step="1" value="${Number(item.qty) || 0}" data-rp-field="qty" aria-label="Ürün adedi">
+    <span class="pkg-line-cost" data-rp-cost="${i}">—</span>
+    <button class="delete-btn" type="button" data-rp-remove="${i}" title="Satırı kaldır" aria-label="Satırı kaldır">×</button>
+  </div>`).join('');
+  wrap.querySelectorAll('select').forEach((select, i) => {
+    select.value = RP.items[i].productId || '';
+    if (select.value !== (RP.items[i].productId || '')) { RP.items[i].productId = ''; select.value = ''; }
+  });
+  updateReadyPackageSummary();
+}
+function updateReadyPackageSummary() {
+  const x = params();
+  let cost = 0, list = 0;
+  RP.items.forEach((item, i) => {
+    const p = productById(item.productId), qty = Math.max(0, Math.floor(Number(item.qty) || 0));
+    const el = document.querySelector(`[data-rp-cost="${i}"]`);
+    if (p && qty > 0) {
+      const unit = calc(p, x).unit;
+      cost += unit * qty; list += (Number(p.sale) || 0) * qty;
+      if (el) el.textContent = `${money(unit)} × ${fmt(qty, 0)} = ${money(unit * qty)}`;
+    } else if (el) el.textContent = '—';
+  });
+  const box = $('rpSuggest');
+  if (box) box.innerHTML = cost > 0 ? `Paket maliyeti: <strong>${money(cost)}</strong> · Tekil satış fiyatları toplamı: <strong>${money(list)}</strong>` : '';
+}
+function syncReadyPackageProducts() {
+  if (!$('rpItemRows')) return;
+  const sig = state.products.map(p => `${p.id}:${p.name || ''}:${productCatalogId(p)}`).join('|') + '#' + catalogList().map(c => `${c.id}:${c.name}`).join('|');
+  if (sig === RP.sig) return;
+  RP.sig = sig;
+  RP.items.forEach(item => { if (item.productId && !productById(item.productId)) item.productId = ''; });
+  renderReadyPackageRows();
+  renderReadyPackages();
+}
+function resetReadyPackageForm() {
+  RP.items = [{productId: '', qty: 1}];
+  RP.editingId = null;
+  if ($('rpName')) $('rpName').value = '';
+  if ($('rpModeLabel')) $('rpModeLabel').textContent = 'Yeni hazır paket';
+  if ($('rpSaveLabel')) $('rpSaveLabel').textContent = 'Hazır paketi kaydet';
+  if ($('rpCancelEdit')) $('rpCancelEdit').hidden = true;
+  renderReadyPackageRows();
+  renderReadyPackages();
+}
+async function saveReadyPackage(event) {
+  event.preventDefault();
+  if (!cloudReady || !readyPackagesRef) { toast('Bulut bağlantısı kurulmadan hazır paket kaydedilemez.'); return; }
+  const name = ($('rpName').value || '').trim();
+  if (!name) { toast('Hazır paket için bir isim gir.', 'warning'); $('rpName').focus(); return; }
+  const lines = RP.items.map(item => ({p: productById(item.productId), qty: Math.floor(Number(item.qty) || 0)}));
+  if (!lines.length || lines.some(l => !l.p || l.qty < 1 || l.qty > 100000)) {
+    toast('Her satır için bir ürün seç ve adedi 1 ile 100.000 arasında gir.', 'warning'); return;
+  }
+  const merged = new Map();
+  lines.forEach(l => {
+    const prev = merged.get(l.p.id);
+    if (prev) prev.qty += l.qty; else merged.set(l.p.id, {p: l.p, qty: l.qty});
+  });
+  const editing = RP.editingId;
+  const duplicate = readyPackages.find(pkg => searchKey(pkg.name) === searchKey(name) && String(pkg.id) !== String(editing || ''));
+  if (duplicate) { toast(`“${name}” adında bir hazır paket zaten var. Farklı bir isim seç.`, 'warning'); return; }
+  const items = [...merged.values()].map(l => ({productId: l.p.id, name: l.p.name || 'İsimsiz ürün', qty: l.qty}));
+  const units = items.reduce((sum, i) => sum + i.qty, 0);
+  const ok = await confirmDialog({
+    title: editing ? 'Hazır paketi güncelle' : 'Hazır paketi kaydet',
+    message: `“${name}” paketi ${items.length} kalem · ${fmt(units, 0)} ürünle ${editing ? 'güncellenecek' : 'kaydedilecek'}. Onaylıyor musun?`,
+    confirmText: editing ? 'Güncelle' : 'Kaydet'
+  });
+  if (!ok) return;
+  if (editing && !readyPackages.some(pkg => String(pkg.id) === String(editing))) {
+    toast('Düzenlenen hazır paket artık yok (silinmiş olabilir). Değişiklik kaydedilmedi.', 'warning');
+    resetReadyPackageForm(); return;
+  }
+  const now = Date.now();
+  const write = editing
+    ? readyPackagesRef.child(editing).update({name, items, updatedAt: now})
+    : readyPackagesRef.push().set({name, items, createdAt: now, updatedAt: now});
+  write.then(() => {
+    toast(editing ? `“${name}” hazır paketi güncellendi.` : `“${name}” hazır paketi kaydedildi.`, 'success');
+    resetReadyPackageForm();
+  }).catch(error => cloudError(error, 'hazır paket kaydetme'));
+}
+function editReadyPackage(id) {
+  const pkg = readyPackages.find(p => String(p.id) === String(id));
+  if (!pkg) { toast('Düzenlenecek hazır paket bulunamadı.', 'warning'); return; }
+  const missing = [];
+  const items = readyPackageItemsOf(pkg).map(item => {
+    const p = rpResolveProduct(item);
+    if (!p) missing.push(item.name);
+    return {productId: p ? p.id : '', qty: item.qty};
+  });
+  RP.items = items.length ? items : [{productId: '', qty: 1}];
+  RP.editingId = String(pkg.id);
+  $('rpName').value = pkg.name || '';
+  $('rpModeLabel').textContent = `Düzenleniyor: ${pkg.name || 'Hazır paket'}`;
+  $('rpSaveLabel').textContent = 'Değişiklikleri kaydet';
+  $('rpCancelEdit').hidden = false;
+  renderReadyPackageRows();
+  renderReadyPackages();
+  $('readyPackageForm').scrollIntoView({behavior: 'smooth', block: 'center'});
+  toast(missing.length
+    ? `Silinmiş ürünler çıkarıldı: ${missing.join(', ')}. İçeriği düzenleyip kaydetmeden önce teyit istenecek.`
+    : 'Paket düzenleme için açıldı. Kaydetmeden önce teyit istenecek.', 'info', {title: 'Hazır paket düzenleme'});
+}
+async function deleteReadyPackage(id) {
+  const pkg = readyPackages.find(p => String(p.id) === String(id));
+  if (!pkg) return;
+  if (!cloudReady || !readyPackagesRef) { toast('Bulut bağlantısı kurulmadan hazır paket silinemez.'); return; }
+  const ok = await confirmDialog({
+    title: 'Hazır paketi sil',
+    message: `“${pkg.name || 'Hazır paket'}” hazır paketi silinecek. Geçmiş satış kayıtları etkilenmez. Onaylıyor musun?`,
+    confirmText: 'Paketi sil', danger: true
+  });
+  if (!ok) return;
+  readyPackagesRef.child(pkg.id).remove()
+    .then(() => { if (String(RP.editingId) === String(pkg.id)) resetReadyPackageForm(); toast(`“${pkg.name || 'Hazır paket'}” silindi.`, 'success'); })
+    .catch(error => cloudError(error, 'hazır paket silme'));
+}
+async function useReadyPackageForSale(id) {
+  const pkg = readyPackages.find(p => String(p.id) === String(id));
+  if (!pkg) { toast('Hazır paket bulunamadı.', 'warning'); return; }
+  const items = readyPackageItemsOf(pkg);
+  const ok = await confirmDialog({
+    title: 'Hazır paketi satışa ekle',
+    message: `“${pkg.name || 'Hazır paket'}” paketinin ${items.length} kalemlik içeriği Paket Satış Ekle formuna aktarılacak. Formdaki mevcut ürün satırları ve paket adı değiştirilir; kayıt, formu kaydettiğinde oluşur. Devam edilsin mi?`,
+    confirmText: 'Satışa ekle'
+  });
+  if (!ok) return;
+  const missing = [];
+  const rows = items.map(item => {
+    const p = rpResolveProduct(item);
+    if (!p) { missing.push(item.name); return null; }
+    return {productId: p.id, qty: item.qty};
+  }).filter(Boolean);
+  PKG.items = rows.length ? rows : [{productId: '', qty: 1}];
+  PKG.sig = null;
+  $('pkgName').value = pkg.name || '';
+  $('pkgQty').value = 1;
+  setSaleMode('package');
+  renderPackageRows();
+  updatePackageSummary();
+  const form = $('packageForm');
+  form.classList.add('is-editing');
+  setTimeout(() => form.classList.remove('is-editing'), 1600);
+  form.scrollIntoView({behavior: 'smooth', block: 'center'});
+  toast(missing.length
+    ? `Paket içeriği forma aktarıldı. Silinmiş ürünler çıkarıldı: ${missing.join(', ')}. Müşteri adı ve fiyatı girip kaydet.`
+    : 'Paket içeriği forma aktarıldı. Müşteri adı ve paket fiyatını girip kaydet.', 'info', {title: 'Hazır paket satışa eklendi', duration: 6500});
+}
+function renderReadyPackages() {
+  const list = $('readyPkgList'), panel = $('readyPackagePanel');
+  if (!list || !panel || panel.hidden) return;
+  const x = params();
+  $('rpCount').textContent = `${readyPackages.length} paket`;
+  $('readyPkgEmpty').style.display = readyPackages.length ? 'none' : 'block';
+  list.innerHTML = readyPackages.map(pkg => {
+    const items = readyPackageItemsOf(pkg);
+    let cost = 0, listPrice = 0, maxPackages = Infinity, missing = 0, units = 0;
+    const lis = items.map(item => {
+      units += item.qty;
+      const p = rpResolveProduct(item);
+      if (!p) { missing++; maxPackages = 0; return `<li class="is-missing"><span>${esc(item.name)} (silinmiş)</span><b>×${fmt(item.qty, 0)}</b></li>`; }
+      cost += calc(p, x).unit * item.qty;
+      listPrice += (Number(p.sale) || 0) * item.qty;
+      maxPackages = Math.min(maxPackages, Math.floor(readyStockOf(p) / item.qty));
+      return `<li><span>${esc(p.name || item.name)}</span><b>×${fmt(item.qty, 0)}</b></li>`;
+    }).join('');
+    if (!Number.isFinite(maxPackages)) maxPackages = 0;
+    return `<article class="ready-pkg-card${String(RP.editingId) === String(pkg.id) ? ' is-editing' : ''}">
+      <div class="rp-card-head"><strong>${esc(pkg.name || 'İsimsiz paket')}</strong><span class="tag">${fmt(items.length, 0)} kalem · ${fmt(units, 0)} ürün</span></div>
+      <ul class="rp-items">${lis}</ul>
+      <div class="rp-meta"><span>Maliyet: <b>${money(cost)}</b></span><span>Liste fiyatı: <b>${money(listPrice)}</b></span><span class="${maxPackages < 1 ? 'is-short' : ''}">Hazır stokla ${fmt(maxPackages, 0)} paket</span></div>
+      <div class="rp-actions">
+        <button class="btn btn-primary" type="button" data-rp-use="${esc(pkg.id)}">Satışa ekle</button>
+        <button class="btn btn-ghost" type="button" data-rp-edit="${esc(pkg.id)}">Düzenle</button>
+        <button class="btn btn-ghost" type="button" data-rp-delete="${esc(pkg.id)}">Sil</button>
+      </div></article>`;
+  }).join('');
+}
+function initReadyPackageUi() {
+  const form = $('readyPackageForm');
+  if (!form) return;
+  form.addEventListener('submit', saveReadyPackage);
+  form.addEventListener('input', event => {
+    const el = event.target;
+    if (el.id === 'rpProductSearch') { renderReadyPackageRows(); return; }
+    if (el.matches('[data-rp-field="qty"]')) {
+      const row = el.closest('[data-rp-row]');
+      if (row && RP.items[Number(row.dataset.rpRow)]) RP.items[Number(row.dataset.rpRow)].qty = Math.max(0, Number(el.value) || 0);
+      updateReadyPackageSummary();
+    }
+  });
+  form.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.id === 'rpProductSearch') event.preventDefault(); });
+  form.addEventListener('change', event => {
+    const el = event.target;
+    if (el.id === 'rpCatalogFilter') { renderReadyPackageRows(); return; }
+    if (el.matches('[data-rp-field="productId"]')) {
+      const row = el.closest('[data-rp-row]');
+      if (row && RP.items[Number(row.dataset.rpRow)]) RP.items[Number(row.dataset.rpRow)].productId = el.value;
+      updateReadyPackageSummary();
+    }
+  });
+  form.addEventListener('click', event => {
+    if (event.target.closest('#rpAddItem')) {
+      RP.items.push({productId: '', qty: 1});
+      renderReadyPackageRows();
+      const selects = $('rpItemRows').querySelectorAll('select');
+      if (selects.length) selects[selects.length - 1].focus();
+      return;
+    }
+    const removeBtn = event.target.closest('[data-rp-remove]');
+    if (removeBtn) {
+      RP.items.splice(Number(removeBtn.dataset.rpRemove), 1);
+      if (!RP.items.length) RP.items.push({productId: '', qty: 1});
+      renderReadyPackageRows();
+      return;
+    }
+    if (event.target.closest('#rpCancelEdit')) resetReadyPackageForm();
+  });
+  $('readyPkgList').addEventListener('click', event => {
+    const use = event.target.closest('[data-rp-use]');
+    if (use) { useReadyPackageForSale(use.dataset.rpUse); return; }
+    const edit = event.target.closest('[data-rp-edit]');
+    if (edit) { editReadyPackage(edit.dataset.rpEdit); return; }
+    const del = event.target.closest('[data-rp-delete]');
+    if (del) deleteReadyPackage(del.dataset.rpDelete);
+  });
+  renderReadyPackageRows();
+}
+
+/* =========================================================
+ * SATIŞ ARAMA MOTORU — tarih, isim (ürün / paket / müşteri / not) ve fiyat
+ * Arama etkinken tablo TÜM dönemlerdeki kayıtları tarar; üstteki toplam
+ * kartları ve grafik seçili "Kayıt dönemi"ne göre çalışmaya devam eder.
+ * ========================================================= */
+const SALES_SEARCH = {q: '', from: '', to: '', min: '', max: ''};
+function salesSearchActive() {
+  return Boolean(SALES_SEARCH.q.trim() || SALES_SEARCH.from || SALES_SEARCH.to || SALES_SEARCH.min !== '' || SALES_SEARCH.max !== '');
+}
+// "450", "450,50", "1.250,50", "₺450" gibi terimleri sayı adaylarına çevirir.
+function searchPriceCandidates(term) {
+  const raw = String(term).replace(/[₺\s]/g, '').replace(/tl$/i, '');
+  if (!raw || !/^[\d.,]+$/.test(raw)) return [];
+  const out = [];
+  if (raw.includes(',')) out.push(Number(raw.replace(/\./g, '').replace(',', '.')));
+  else {
+    out.push(Number(raw));
+    if (/^\d{1,3}(\.\d{3})+$/.test(raw)) out.push(Number(raw.replace(/\./g, '')));
+  }
+  return out.filter(Number.isFinite);
+}
+function saleSearchHaystack(sale) {
+  const iso = String(sale.date || ''), tr = iso.split('-').reverse().join('.');
+  const parts = [iso, tr, sale.customerName, sale.productName, sale.packageName, sale.note,
+    ...packageItemsOf(sale).map(i => i.name),
+    sale.type === 'package' ? 'paket' : 'tekli', isCariPending(sale) ? 'cari' : ''];
+  return searchKey(parts.join(' '));
+}
+function saleSearchTermMatches(term, sale, hay) {
+  const dm = term.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/);
+  if (dm) return hay.includes(`${dm[1].padStart(2, '0')}.${dm[2].padStart(2, '0')}.${dm[3]}`);
+  if (hay.includes(term)) return true;
+  const prices = [Number(sale.unitPrice) || 0, Number(sale.revenue) || 0];
+  return searchPriceCandidates(term).some(n => prices.some(v => Math.abs(v - n) < 0.005));
+}
+function searchSalesAll() {
+  const terms = searchKey(SALES_SEARCH.q).split(' ').filter(Boolean);
+  const min = SALES_SEARCH.min === '' || !Number.isFinite(Number(SALES_SEARCH.min)) ? null : Number(SALES_SEARCH.min);
+  const max = SALES_SEARCH.max === '' || !Number.isFinite(Number(SALES_SEARCH.max)) ? null : Number(SALES_SEARCH.max);
+  return sales.filter(sale => {
+    const date = String(sale.date || '');
+    if (SALES_SEARCH.from && date < SALES_SEARCH.from) return false;
+    if (SALES_SEARCH.to && date > SALES_SEARCH.to) return false;
+    if (min !== null || max !== null) {
+      const inRange = [sale.unitPrice, sale.revenue].some(v => { const n = Number(v) || 0; return (min === null || n >= min) && (max === null || n <= max); });
+      if (!inRange) return false;
+    }
+    if (terms.length) {
+      const hay = saleSearchHaystack(sale);
+      if (!terms.every(term => saleSearchTermMatches(term, sale, hay))) return false;
+    }
+    return true;
+  }).sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.createdAt || 0) - (a.createdAt || 0));
+}
+function visibleSalesRecords(periodRecords) {
+  return salesSearchActive() ? searchSalesAll() : (periodRecords || filteredSales().records);
+}
+function updateSalesSearchInfo(count) {
+  const active = salesSearchActive();
+  if ($('salesSearchInfo')) $('salesSearchInfo').textContent = active ? `${fmt(count, 0)} kayıt bulundu · arama tüm dönemlerde yapılır (üstteki kartlar seçili döneme göre kalır)` : '';
+  if ($('salesSearchClear')) $('salesSearchClear').hidden = !active;
+  if ($('salesSearchBar')) $('salesSearchBar').classList.toggle('is-active', active);
+  const empty = $('salesEmpty');
+  if (empty) {
+    if (!empty.dataset.defaultText) empty.dataset.defaultText = empty.textContent;
+    empty.textContent = active ? 'Aramana uyan satış kaydı bulunamadı.' : empty.dataset.defaultText;
+  }
+}
+function initSalesSearchUi() {
+  const bar = $('salesSearchBar');
+  if (!bar) return;
+  let timer = null;
+  const read = () => {
+    SALES_SEARCH.q = $('salesSearchText').value;
+    SALES_SEARCH.from = $('salesSearchFrom').value;
+    SALES_SEARCH.to = $('salesSearchTo').value;
+    SALES_SEARCH.min = $('salesSearchMin').value;
+    SALES_SEARCH.max = $('salesSearchMax').value;
+    renderSales();
+  };
+  bar.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(read, 180); });
+  bar.addEventListener('change', () => { clearTimeout(timer); read(); });
+  $('salesSearchText').addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
+  $('salesSearchClear').addEventListener('click', () => {
+    ['salesSearchText', 'salesSearchFrom', 'salesSearchTo', 'salesSearchMin', 'salesSearchMax'].forEach(id => { $(id).value = ''; });
+    read();
+    $('salesSearchText').focus();
+  });
+}
+
+/* =========================================================
+ * SATIŞ İÇERİĞİNİ DÜZENLE — gerçekleşmiş ve bekleyen cari satışlar
+ * Paket fiyatı, ürünler, adetler, isim, müşteri, tarih ve not değiştirilebilir.
+ * Kayıt tek transaction'da yazılır: eski kalemlerin mamul stoğu iade edilir, yenileri
+ * düşülür (yetersizse hiçbir şey yazılmaz), bakım fonu farkı işlenir. Değişmeyen ürünlerin
+ * satış anındaki birim maliyeti korunur; yeni eklenen ürünler bugünkü maliyetle hesaplanır.
+ * Kaydetmeden önce teyit istenir.
+ * ========================================================= */
+const SE = {id: null, type: 'single', items: [{productId: '', qty: 1}], busy: false, previous: null};
+
+function saleRestoreLines(sale) {
+  const lines = [];
+  if (sale && sale.type === 'package') {
+    const packs = Math.max(1, Math.floor(Number(sale.qty) || 1));
+    packageItemsOf(sale).forEach(item => { if (item.qty > 0) lines.push({productId: item.productId, name: item.name, qty: Math.floor(item.qty * packs)}); });
+  } else if (sale) {
+    const qty = Math.max(0, Math.floor(Number(sale.qty) || 0));
+    if (qty > 0) lines.push({productId: sale.productId, name: sale.productName, qty});
+  }
+  return lines;
+}
+function saleEditOld() { return sales.find(s => String(s.id) === String(SE.id)); }
+function saleEditProductOptions(keepId) {
+  const {html} = saleProductOptions({catalogId: 'all', query: '', keepId});
+  return `<option value="">Ürün seç…</option>${html}`;
+}
+function renderSaleEditRows() {
+  const wrap = $('seItemRows');
+  if (!wrap) return;
+  wrap.innerHTML = SE.items.map((item, i) => `<div class="pkg-item-row" data-se-row="${i}">
+    <select data-se-field="productId" aria-label="Pakete dahil ürün">${saleEditProductOptions(item.productId)}</select>
+    <input type="number" min="1" max="100000" step="1" value="${Number(item.qty) || 0}" data-se-field="qty" aria-label="Ürün adedi">
+    <span class="pkg-line-cost" data-se-cost="${i}">—</span>
+    <button class="delete-btn" type="button" data-se-remove="${i}" title="Satırı kaldır" aria-label="Satırı kaldır">×</button>
+  </div>`).join('');
+  wrap.querySelectorAll('select').forEach((select, i) => {
+    select.value = SE.items[i].productId || '';
+    if (select.value !== (SE.items[i].productId || '')) { SE.items[i].productId = ''; select.value = ''; }
+  });
+  updateSaleEditSummary();
+}
+// Düzenlenen satırın maliyet hesabı: aynı ürünse satış anındaki birim maliyet korunur.
+function saleEditCompute() {
+  const old = saleEditOld() || {}, x = params();
+  const oldItems = old.type === 'package' ? packageItemsOf(old) : [];
+  let lines;
+  if (SE.type === 'package') {
+    lines = SE.items.map(item => {
+      const p = productById(item.productId);
+      const qty = Math.max(0, Math.floor(Number(item.qty) || 0));
+      const prev = p ? oldItems.find(o => sameProductId(o.productId, p.id)) : null;
+      const unitCost = p ? (prev ? prev.unitCost : calc(p, x).unit) : 0;
+      return {p, qty, unitCost, lineCost: unitCost * qty, prev};
+    });
+  } else {
+    const p = productById($('seProduct').value);
+    const unitCost = p ? (sameProductId(p.id, old.productId) ? (Number(old.unitCost) || 0) : calc(p, x).unit) : 0;
+    lines = [{p, qty: 1, unitCost, lineCost: unitCost, prev: null}];
+  }
+  const cost = lines.reduce((sum, l) => sum + l.lineCost, 0);
+  const pq = Math.max(1, Math.floor(Number($('seQty').value) || 0));
+  const price = Math.max(0, Number($('sePrice').value) || 0);
+  return {old, x, lines, cost, pq, price, revenue: price * pq, totalCost: cost * pq, profit: (price - cost) * pq};
+}
+function updateSaleEditSummary() {
+  const box = $('seSummary');
+  if (!box || $('saleEditModal').hidden) return;
+  const c = saleEditCompute();
+  document.querySelectorAll('[data-se-cost]').forEach(el => {
+    const l = c.lines[Number(el.dataset.seCost)];
+    el.textContent = l && l.p && l.qty > 0 ? `${money(l.unitCost)} × ${fmt(l.qty, 0)} = ${money(l.lineCost)}` : '—';
+  });
+  const good = c.profit >= 0;
+  box.innerHTML = `
+    <article><span>${SE.type === 'package' ? 'Paket maliyeti' : 'Birim maliyet'}</span><strong>${money(c.cost)}</strong><small>Eski ürünlerde satış anındaki maliyet korunur</small></article>
+    <article><span>Toplam ciro</span><strong>${money(c.revenue)}</strong><small>${fmt(c.pq, 0)} ${SE.type === 'package' ? 'paket' : 'adet'} × ${money(c.price)}</small></article>
+    <article class="${good ? 'is-profit' : 'is-loss'}"><span>Bu satışın net kârı</span><strong class="${good ? 'profit-positive' : 'profit-negative'}">${money(c.profit)}</strong><small>Maliyet ${money(c.totalCost)}</small></article>`;
+}
+function openSaleEdit(saleId) {
+  const sale = sales.find(s => String(s.id) === String(saleId));
+  if (!sale) { toast('Düzenlenecek satış bulunamadı.', 'warning'); return; }
+  if (!cloudReady) { toast('Bulut bağlantısı kurulmadan satış düzenlenemez.'); return; }
+  SE.id = String(sale.id); SE.busy = false; SE.previous = document.activeElement;
+  SE.type = sale.type === 'package' ? 'package' : 'single';
+  const pending = isCariPending(sale), isPkg = SE.type === 'package';
+  $('saleEditTitle').textContent = `${sale.productName || 'Satış'} — içeriği düzenle`;
+  $('saleEditSubtitle').textContent = pending
+    ? 'Bekleyen cari satış: vade tarihi gelecekte kalmalıdır. Parasal veriler satış gerçekleştirilene kadar toplamlara işlenmez. Kaydetmeden önce teyit istenir.'
+    : 'Gerçekleşmiş satış: mamul stok ve bakım fonu farkı otomatik düzeltilir. Kaydetmeden önce teyit istenir.';
+  $('seCustomer').value = String(sale.customerName || '').trim();
+  $('seNameField').hidden = !isPkg;
+  $('seProductField').hidden = isPkg;
+  $('seItemsBlock').hidden = !isPkg;
+  $('seQtyLabel').textContent = isPkg ? 'Paket adedi' : 'Adet';
+  $('sePriceLabel').textContent = isPkg ? 'Paket satış fiyatı (TL / paket)' : 'Birim satış fiyatı (TL)';
+  $('seName').value = sale.packageName || '';
+  $('seQty').value = Math.max(1, Math.floor(Number(sale.qty)) || 1);
+  $('sePrice').value = Math.max(0, Number(sale.unitPrice) || 0);
+  $('seDate').value = String(sale.date || todayISO());
+  $('seNote').value = sale.note || '';
+  const missing = [];
+  if (isPkg) {
+    SE.items = packageItemsOf(sale).map(item => {
+      const ok = Boolean(productById(item.productId));
+      if (!ok) missing.push(item.name);
+      return {productId: ok ? productById(item.productId).id : '', qty: Math.max(1, Math.floor(item.qty) || 1)};
+    });
+    if (!SE.items.length) SE.items = [{productId: '', qty: 1}];
+    $('seItemsHint').textContent = missing.length ? `Silinmiş ürün: ${missing.join(', ')} — yerine ürün seç` : '';
+  } else {
+    const select = $('seProduct');
+    select.innerHTML = saleEditProductOptions(sale.productId);
+    const p = productById(sale.productId);
+    select.value = p ? p.id : '';
+    if (!p) toast('Bu satıştaki ürün silinmiş; kaydetmek için listeden bir ürün seç.', 'warning');
+  }
+  $('saleEditModal').hidden = false;
+  if (isPkg) renderSaleEditRows(); else updateSaleEditSummary();
+  setTimeout(() => $('seCustomer').focus({preventScroll: true}), 0);
+}
+function closeSaleEdit() {
+  if (SE.busy) return;
+  $('saleEditModal').hidden = true;
+  SE.id = null;
+  const prev = SE.previous;
+  SE.previous = null;
+  if (prev && prev.focus && document.contains(prev)) prev.focus({preventScroll: true});
+}
+// Satış kaydı + mamul stok farkı + bakım fonu farkı tek atomik transaction'da yazılır.
+function commitSaleEdit(saleId, oldSale, record, newLines, fundDelta) {
+  if (!cloudReady || !rootRef) return Promise.reject(new Error('Bulut bağlantısı kurulmadan satış düzenlenemez.'));
+  if (!firebaseConnected || navigator.onLine === false) {
+    toast('Bağlantı yok. Mamul stok farkı gerektiren düzenleme, bağlantı gelene kadar engellendi.', 'warning');
+    return Promise.reject(new Error('offline-stock-guard'));
+  }
+  const oldLines = saleRestoreLines(oldSale);
+  const wasPending = isCariPending(oldSale);
+  const oldEditedAt = Number(oldSale.editedAt) || 0;
+  const runAttempt = attempt => new Promise((resolve, reject) => {
+    let missing = false, changed = false, shortages = [];
+    rootRef.transaction(current => {
+      missing = false; changed = false; shortages = [];
+      const root = current || {};
+      const cur = root.sales && root.sales[saleId];
+      if (!cur) { missing = true; return; }
+      // Başka cihazda gerçekleştirilmiş / düzenlenmişse üzerine yazılmaz.
+      if (isCariPending(cur) !== wasPending || (Number(cur.editedAt) || 0) !== oldEditedAt) { changed = true; return; }
+      const products = {...(root.products || {})};
+      const delta = new Map();
+      oldLines.forEach(l => {
+        const key = matchProductKey(products, l.productId, l.name);
+        if (key) delta.set(key, (delta.get(key) || 0) + l.qty);   // ürün silinmişse iade atlanır
+      });
+      for (const l of newLines) {
+        const key = matchProductKey(products, l.productId, l.name);
+        if (!key) { shortages.push({name: l.name, available: 0, need: l.qty}); return; }
+        delta.set(key, (delta.get(key) || 0) - l.qty);
+      }
+      for (const [key, d] of delta) {
+        if (!d) continue;
+        const product = products[key], available = readyStockOf(product), next = available + d;
+        if (next < 0) { shortages.push({name: product?.name || 'Ürün', available, need: -d}); return; }
+        products[key] = {...product, readyStock: next};
+      }
+      root.products = products;
+      root.sales = {...root.sales, [saleId]: record};
+      if (fundDelta) {
+        const fund = root.maintenanceFund && typeof root.maintenanceFund === 'object' ? root.maintenanceFund : {};
+        root.maintenanceFund = {
+          ...fund,
+          balance: round2((Number(fund.balance) || 0) + fundDelta),
+          totalAccrued: round2(Math.max(0, (Number(fund.totalAccrued) || 0) + fundDelta)),
+          updatedAt: Date.now()
+        };
+      }
+      return root;
+    }, (error, committed) => {
+      if (error) {
+        if (attempt < TX_MAX_ATTEMPTS - 1 && txShouldRetry(error)) { setTimeout(() => runAttempt(attempt + 1).then(resolve, reject), txRetryDelay(attempt)); return; }
+        cloudError(error, 'satış düzenleme');
+        toast('Satış düzenlemesi kaydedilemedi, lütfen tekrar deneyin.', 'error', {title: 'Düzenleme başarısız'});
+        reject(error); return;
+      }
+      if (!committed) {
+        if (missing) { toast('Düzenlenen satış artık yok (silinmiş olabilir). Değişiklik kaydedilmedi.', 'warning'); reject(new Error('sale-missing')); return; }
+        if (changed) { toast('Bu satış başka bir yerden değiştirilmiş veya gerçekleştirilmiş. Listeyi yenileyip tekrar dene; değişiklik kaydedilmedi.', 'warning', {title: 'Satış değişmiş'}); reject(new Error('sale-changed')); return; }
+        if (shortages.length) {
+          const detail = shortages.map(s => `${s.name}: ${fmt(s.need, 0)} adet daha gerekiyor, hazır ${fmt(s.available, 0)}`).join(' · ');
+          toast(`${stockGuardMessage()}. ${detail}. Düzenleme kaydedilmedi.`, 'warning', {title: 'Mamul stok yetersiz'});
+          reject(new Error('insufficient-finished-stock')); return;
+        }
+        if (attempt < TX_MAX_ATTEMPTS - 1) { setTimeout(() => runAttempt(attempt + 1).then(resolve, reject), txRetryDelay(attempt)); return; }
+        toast('Satış düzenlenemedi (eşzamanlı çakışma), lütfen tekrar deneyin.', 'error', {title: 'Düzenleme başarısız'});
+        reject(new Error('transaction-aborted')); return;
+      }
+      resolve(true);
+    }, false);
+  });
+  return acquireRootCache().then(release => runAttempt(0).finally(release));
+}
+async function submitSaleEdit(event) {
+  event.preventDefault();
+  if (SE.busy) return;
+  const c = saleEditCompute(), old = c.old;
+  if (!old || !old.id) { toast('Düzenlenen satış bulunamadı.', 'warning'); closeSaleEdit(); return; }
+  if (!cloudReady) { toast('Bulut bağlantısı kurulmadan satış düzenlenemez.'); return; }
+  const customerName = $('seCustomer').value.trim();
+  if (!customerName) { toast('Müşteri adı zorunlu.', 'warning'); $('seCustomer').focus(); return; }
+  const date = $('seDate').value;
+  if (!localDate(date)) { toast('Geçerli bir satış tarihi seç.', 'warning'); $('seDate').focus(); return; }
+  const pending = isCariPending(old);
+  if (pending && date !== old.date && date <= todayISO()) {
+    toast('Bekleyen cari satışın vade tarihi yalnızca gelecekte bir tarih olabilir.', 'warning'); $('seDate').focus(); return;
+  }
+  const qtyParsed = parseStrictNumber($('seQty').value, {min: 1, max: 100000, integer: true});
+  const priceParsed = parseStrictNumber($('sePrice').value, {min: 0, max: 10000000});
+  if (!qtyParsed.ok || !priceParsed.ok) { toast('Adet ve fiyat geçerli aralıkta olmalı. Düzenleme kaydedilmedi.', 'error'); return; }
+  if (c.lines.some(l => !l.p || l.qty < 1)) { toast(SE.type === 'package' ? 'Her satır için bir ürün seç ve adedi en az 1 gir.' : 'Satış için listeden bir ürün seç.', 'warning'); return; }
+  if (SE.type === 'package' && !(priceParsed.value > 0)) { toast('Paket satış fiyatını gir.', 'warning'); return; }
+
+  const x = c.x, pq = qtyParsed.value, price = priceParsed.value, note = $('seNote').value.trim();
+  const base = {...old}; delete base.id;
+  let record, newLines;
+  if (SE.type === 'package') {
+    const merged = new Map();
+    c.lines.forEach(l => {
+      const prev = merged.get(l.p.id);
+      if (prev) { prev.qty += l.qty; prev.lineCost += l.lineCost; }
+      else merged.set(l.p.id, {p: l.p, qty: l.qty, unitCost: l.unitCost, lineCost: l.lineCost});
+    });
+    const mlines = [...merged.values()];
+    const rawOld = Array.isArray(old.items) ? old.items : Object.values(old.items || {});
+    const items = mlines.map(l => {
+      const prevRaw = rawOld.find(o => o && sameProductId(o.productId, l.p.id));
+      const listPrice = prevRaw && Number.isFinite(Number(prevRaw.unitListPrice)) ? Number(prevRaw.unitListPrice) : Math.max(0, Number(l.p.sale) || 0);
+      return {productId: l.p.id, name: l.p.name || 'İsimsiz ürün', qty: l.qty, unitCost: l.unitCost, lineCost: l.lineCost, unitListPrice: listPrice};
+    });
+    const perPackageUnits = items.reduce((sum, i) => sum + i.qty, 0);
+    const cost = items.reduce((sum, i) => sum + i.lineCost, 0);
+    const typedName = $('seName').value.trim();
+    const oldSnap = old.costSnapshot && typeof old.costSnapshot === 'object' ? old.costSnapshot : null;
+    const oldSnapItems = oldSnap && oldSnap.items ? (Array.isArray(oldSnap.items) ? oldSnap.items : Object.values(oldSnap.items)) : [];
+    const snapItems = mlines.map(l => {
+      const keep = oldSnapItems.find(si => si && sameProductId(si.productId, l.p.id));
+      if (keep) return {...keep, qty: l.qty};
+      const b = calc(l.p, x);
+      return {productId: l.p.id, name: l.p.name || 'İsimsiz ürün', qty: l.qty, hours: Number(l.p.hours) || 0,
+        breakdown: {filament: b.filament, electric: b.electric, stand: b.stand, machine: b.machine, wear: b.wear, fire: b.fire, lighter: b.lighter, extra: b.extra, unit: b.unit}};
+    });
+    const share = round2(mlines.reduce((sum, l) => sum + maintenanceShareForProduct(l.p, l.qty * pq, x), 0));
+    record = {
+      ...base, type: 'package', date, customerName, packageName: typedName,
+      productName: typedName || items.map(i => `${i.name} ×${i.qty}`).join(' + '),
+      items, qty: pq, unitsTotal: perPackageUnits * pq, unitPrice: price, unitCost: cost,
+      revenue: price * pq, totalCost: cost * pq, profit: (price - cost) * pq, note,
+      costSnapshot: {...(oldSnap || {}), params: oldSnap && oldSnap.params ? oldSnap.params : clone(x), items: snapItems, capturedAt: (oldSnap && oldSnap.capturedAt) || new Date().toISOString()}
+    };
+    if (pending) { record.cariMaintenanceShare = share; record.maintenanceShare = 0; } else record.maintenanceShare = share;
+    newLines = mlines.map(l => ({productId: l.p.id, name: l.p.name || 'İsimsiz ürün', qty: l.qty * pq}));
+  } else {
+    const p = c.lines[0].p, unitCost = c.lines[0].unitCost;
+    const sameProduct = sameProductId(p.id, old.productId);
+    const share = maintenanceShareForProduct(p, pq, x);
+    record = {
+      ...base, date, customerName, productId: p.id, productName: p.name || 'İsimsiz ürün',
+      qty: pq, unitPrice: price, unitCost, revenue: pq * price, totalCost: pq * unitCost, profit: pq * (price - unitCost), note,
+      costSnapshot: sameProduct && old.costSnapshot ? old.costSnapshot : snapshotForSale(p, x)
+    };
+    if (pending) { record.cariMaintenanceShare = share; record.maintenanceShare = 0; } else record.maintenanceShare = share;
+    newLines = [{productId: p.id, name: p.name || 'İsimsiz ürün', qty: pq}];
+  }
+  record.editedAt = Date.now();
+  record.editCount = (Number(old.editCount) || 0) + 1;
+  const fundDelta = pending ? 0 : round2((Number(record.maintenanceShare) || 0) - (Number(old.maintenanceShare) || 0));
+
+  const money2 = (a, b) => (pending ? 'parasal veriler cari bekliyor' : `${money(a)} → ${money(b)}`);
+  const ok = await confirmDialog({
+    title: 'Satış düzenlemesini kaydet',
+    message: `“${record.productName}” satışı güncellenecek. Ciro: ${pending ? money(record.revenue) : money2(old.revenue, record.revenue)} · Net kâr: ${pending ? money(record.profit) : money2(old.profit, record.profit)}${pending ? ' (cari: gerçekleştirilene kadar toplamlara işlenmez)' : ''}. Mamul stok farkı otomatik düzeltilir. Onaylıyor musun?`,
+    confirmText: 'Düzenlemeyi kaydet'
+  });
+  if (!ok) return;
+  SE.busy = true; $('seSave').disabled = true; $('seCancel').disabled = true;
+  commitSaleEdit(old.id, old, record, newLines, fundDelta)
+    .then(() => {
+      SE.busy = false; $('seSave').disabled = false; $('seCancel').disabled = false;
+      closeSaleEdit();
+      toast(`Satış güncellendi. Net kâr: ${pending ? 'cari bekliyor' : money(record.profit)}`, 'success', {title: 'Düzenleme kaydedildi'});
+    })
+    .catch(error => {
+      SE.busy = false; $('seSave').disabled = false; $('seCancel').disabled = false;
+      if (['sale-missing', 'sale-changed'].includes(error.message)) closeSaleEdit();
+    });
+}
+function initSaleEditUi() {
+  const form = $('saleEditForm');
+  if (!form) return;
+  form.addEventListener('submit', submitSaleEdit);
+  form.addEventListener('input', event => {
+    const el = event.target;
+    if (el.matches('[data-se-field="qty"]')) {
+      const row = el.closest('[data-se-row]');
+      if (row && SE.items[Number(row.dataset.seRow)]) SE.items[Number(row.dataset.seRow)].qty = Math.max(0, Number(el.value) || 0);
+    }
+    if (el.matches('[data-se-field="qty"], #seQty, #sePrice')) updateSaleEditSummary();
+  });
+  form.addEventListener('change', event => {
+    const el = event.target;
+    if (el.matches('[data-se-field="productId"]')) {
+      const row = el.closest('[data-se-row]');
+      if (row && SE.items[Number(row.dataset.seRow)]) SE.items[Number(row.dataset.seRow)].productId = el.value;
+    }
+    if (el.matches('[data-se-field="productId"], #seProduct')) updateSaleEditSummary();
+  });
+  form.addEventListener('click', event => {
+    if (event.target.closest('#seAddItem')) {
+      SE.items.push({productId: '', qty: 1});
+      renderSaleEditRows();
+      const selects = $('seItemRows').querySelectorAll('select');
+      if (selects.length) selects[selects.length - 1].focus();
+      return;
+    }
+    const removeBtn = event.target.closest('[data-se-remove]');
+    if (removeBtn) {
+      SE.items.splice(Number(removeBtn.dataset.seRemove), 1);
+      if (!SE.items.length) SE.items.push({productId: '', qty: 1});
+      renderSaleEditRows();
+    }
+  });
+  $('seCancel').addEventListener('click', closeSaleEdit);
+  $('saleEditClose').addEventListener('click', closeSaleEdit);
+  $('saleEditModal').addEventListener('mousedown', event => { if (event.target === $('saleEditModal')) closeSaleEdit(); });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !$('saleEditModal').hidden && $('confirmModal').hidden) closeSaleEdit();
+  });
+}
+
 
 /* ---------- Başlangıç ---------- */
 renderParamPanel(true);

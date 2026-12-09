@@ -63,6 +63,8 @@ printcost/
 │   ├── date, productId, productName, qty, unitPrice, unitCost,
 │   ├── revenue, totalCost, profit, note, createdAt, costSnapshot
 │   └── (paket satışı) type:"package", items[{productId, name, qty, unitCost, lineCost, unitListPrice}], unitsTotal
+├── readyPackages/{pushId}/
+│   └── name, items[{productId, name, qty}], createdAt, updatedAt
 └── costHistory/{pushId}/
     └── date, key, label, oldValue, newValue, source, note
 ```
@@ -185,3 +187,14 @@ konsolunda **Realtime Database → Import JSON** ile içe aktarabilirsin; ancak 
   Satış Kayıtları sayfasında seçili döneme göre "Filament alım gideri" ve "Gider sonrası bakiye" kartları görünür.
   Alım satırındaki × düğmesi alımı geri alır: kiloyu stoktan düşer ve gideri kaldırır (stok yetmiyorsa engellenir).
 - Yedek/geri yükleme izin listesine `filamentPurchases` eklendi.
+
+## 9. Hazır paket, satış arama ve satış içeriği düzenleme
+
+- **Hazır paket oluştur:** Satış Takibi'nde "Paket Satış Ekle" sekmesinin yanındaki sekmede ürünler (katalog filtresi ve ürün arama ile) seçilip bir isim verilerek `printcost/readyPackages` altına kaydedilir. Hazır paket yalnızca şablondur; stok düşmez, ciro/kâr oluşmaz. Her kartta maliyet, liste fiyatı ve hazır stokla kaç paket çıkarılabileceği görünür.
+  **Satışa ekle**, paketin tüm ürünlerini ve adını Paket Satış Ekle formuna aktarır; müşteri ve fiyat girilip normal şekilde kaydedilir. **Düzenle** ve **Sil** düğmeleri de vardır. Yedek/geri yükleme izin listesine `readyPackages` eklendi.
+- **Satışı tekrar et:** Bekleyen cari satış satırlarında **Satışı tekrar et** düğmesi bulunur (gerçekleşmiş satırlarda **Tekrar sat**; artık tekli satışlar da desteklenir). İlgili formu eski içerikle doldurur, kayıt oluşturmaz.
+- **Satış arama:** Satış kayıtları tablosunun üstündeki arama kutusu isim (ürün/paket/müşteri/not), tarih (`2026-12-05`, `05.12.2026`, `2026-12`) ve fiyat (`450`, `1.250,50`) için çalışır; ayrıca tarih aralığı ve en düşük/en yüksek fiyat alanları vardır. Arama etkinken tablo tüm dönemleri tarar, üstteki kartlar seçili döneme göre kalır.
+- **İçeriği düzenle:** Her satış satırında (gerçekleşmiş veya bekleyen cari) düzenleme penceresi açılır: paket adı, ürünler, adetler, fiyat, müşteri, tarih ve not değiştirilebilir. Kayıt tek transaction'da yazılır: eski kalemlerin mamul stoğu iade edilir, yenisi düşülür (yetersizse hiçbir şey yazılmaz) ve bakım fonu farkı işlenir. Değişmeyen ürünlerin satış anındaki birim maliyeti korunur. Satış başka cihazda gerçekleştirilmiş/düzenlenmişse üzerine yazılmaz.
+- **Teyit:** Hazır paket kaydetme/güncelleme/silme, satışa ekleme, satışı tekrar etme ve düzenlemeyi kaydetme adımlarının hepsi onay penceresi ister.
+- **Buton boyutu:** "Cari satış kaydet" düğmesi "Paket satışını kaydet" ile aynı boyuttadır (210 × 44 px).
+- **Maliyet kartı ve analiz (üretimden):** "Üretilen ürünlerin maliyeti" kartı, maliyet dağılımı ve üretilen ürünler tablosu artık `productionLogs` kayıtlarındaki toplam üretilen adetten hesaplanır. Satış hazır mamul stoğunu 0'a düşürse de maliyet silinmez; üretim geri alınırsa kayıt silindiği için düşer. Üretim kaydı olmayan eski ürünlerde hazır mamul stoğu alt sınır olarak kullanılır. "Hazır mamul stoğu" kartı canlı stoğu göstermeye devam eder.

@@ -131,7 +131,7 @@
         <article class="stat-card">
           <div class="stat-top"><span>Toplam üretim maliyeti</span><span class="stat-icon orange"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5h17v9h-17z"/><path d="M12 9.5v5M9.8 11h4.4M9.8 13h4.4"/></svg></span></div>
           <strong id="statCost">₺0,00</strong>
-          <small id="statCostCaption">Stoktaki üretilmiş ürünlerin maliyeti</small>
+          <small id="statCostCaption">Üretilen ürünlerin maliyeti (satılanlar dahil)</small>
         </article>
         <article class="stat-card">
           <div class="stat-top"><span>Satışlardan net kâr</span><span class="stat-icon green"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span></div>
@@ -173,6 +173,7 @@
         <div class="sale-mode" role="tablist" aria-label="Satış türü">
           <button type="button" class="sale-mode-btn active" role="tab" aria-selected="true" data-sale-mode="single">Tekli satış</button>
           <button type="button" class="sale-mode-btn" role="tab" aria-selected="false" data-sale-mode="package" id="addPackageSale"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>Paket Satış Ekle</button>
+          <button type="button" class="sale-mode-btn" role="tab" aria-selected="false" data-sale-mode="readypkg" id="addReadyPackageTab"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16v12H4zM4 8l2-4h12l2 4M10 12h4"/></svg>Hazır paket oluştur</button>
         </div>
         <form id="saleForm" class="sales-form" novalidate>
           <label class="field"><span>Müşteri adı</span><input id="saleCustomer" type="text" maxlength="80" required placeholder="Örn. Ahmet Yılmaz"></label>
@@ -207,6 +208,28 @@
             <button class="btn btn-primary sale-submit" type="submit"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Paket satışını kaydet</button>
           </div>
         </form>
+        <div class="ready-pkg-panel" id="readyPackagePanel" hidden>
+          <form id="readyPackageForm" class="sales-form" novalidate>
+            <label class="field"><span>Paket adı</span><input id="rpName" type="text" maxlength="60" required placeholder="Örn. Başlangıç seti"></label>
+            <div class="rp-form-info"><strong id="rpModeLabel">Yeni hazır paket</strong><span class="muted">Ürünleri seçip kaydet; sonra tek tuşla satışa ekleyebilirsin.</span></div>
+            <div class="pkg-items">
+              <div class="pkg-items-head"><strong>Paket içeriği</strong><span class="muted" id="rpSuggest"></span></div>
+              <div class="pkg-filter-row">
+                <label class="field"><span>Katalog</span><select id="rpCatalogFilter" aria-label="Hazır paket için katalog filtresi"><option value="all">Tüm kataloglar</option></select></label>
+                <label class="field"><span>Ürün ara</span><input id="rpProductSearch" type="search" maxlength="60" autocomplete="off" placeholder="Ürün adı yaz…" aria-label="Hazır pakete eklenecek ürünü ara"></label>
+              </div>
+              <div class="pkg-item-rows" id="rpItemRows"></div>
+              <div><button type="button" class="btn btn-ghost" id="rpAddItem">＋ Ürün ekle</button></div>
+            </div>
+            <div class="sale-submit-group">
+              <button class="btn btn-ghost" id="rpCancelEdit" type="button" hidden>Düzenlemeyi iptal et</button>
+              <button class="btn btn-primary sale-submit" id="rpSave" type="submit"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="rpSaveLabel">Hazır paketi kaydet</span></button>
+            </div>
+          </form>
+          <div class="history-heading"><div><h3>Kayıtlı hazır paketler</h3><p class="muted">“Satışa ekle” paketin tüm ürünlerini Paket Satış Ekle sekmesine aktarır.</p></div><span class="tag" id="rpCount">0 paket</span></div>
+          <div class="ready-pkg-list" id="readyPkgList"></div>
+          <div id="readyPkgEmpty" class="empty-state">Henüz hazır paket yok. Yukarıdan ürünleri seçip bir isimle kaydet.</div>
+        </div>
         <div class="sales-stats">
           <article><span>Satış adedi</span><strong id="salesUnits">0</strong></article>
           <article><span>Toplam ciro</span><strong id="salesRevenue">₺0,00</strong></article>
@@ -245,6 +268,14 @@
         <div class="sales-toolbar">
           <div><label for="salesPeriod">Kayıt dönemi</label><select id="salesPeriod"><option value="week">Bu hafta</option><option value="month" selected>Bu ay</option><option value="all">Tüm kayıtlar</option></select></div>
           <span id="salesRange" class="muted"></span>
+        </div>
+        <div class="sales-search" id="salesSearchBar" role="search" aria-label="Satış kayıtlarında ara">
+          <label class="field sales-search-main"><span>Ara (isim, müşteri, tarih veya fiyat)</span><input id="salesSearchText" type="search" maxlength="80" autocomplete="off" placeholder="Örn. Ahmet, başlangıç seti, 2026-12-05, 05.12.2026 veya 450"></label>
+          <label class="field"><span>Tarihten</span><input id="salesSearchFrom" type="date"></label>
+          <label class="field"><span>Tarihe kadar</span><input id="salesSearchTo" type="date"></label>
+          <label class="field"><span>En düşük fiyat (₺)</span><input id="salesSearchMin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></label>
+          <label class="field"><span>En yüksek fiyat (₺)</span><input id="salesSearchMax" type="number" min="0" step="0.01" inputmode="decimal" placeholder="∞"></label>
+          <div class="sales-search-foot"><span class="muted" id="salesSearchInfo"></span><button class="btn btn-ghost" id="salesSearchClear" type="button" hidden>Aramayı temizle</button></div>
         </div>
         <div class="bulk-toolbar" id="salesBulkToolbar" hidden><span id="salesBulkCount">0 satış seçildi</span><button class="btn btn-danger" id="salesBulkDelete" type="button">Seçilenleri sil</button><button class="btn btn-ghost" id="salesBulkClear" type="button">Seçimi temizle</button></div><div class="table-wrap"><table class="sales-table">
           <thead><tr><th><input type="checkbox" id="salesSelectAll" aria-label="Tüm satışları seç"></th><th>Tarih</th><th>Müşteri</th><th>Ürün</th><th>Adet</th><th>Birim fiyat</th><th>Ciro</th><th>Birim maliyet</th><th>Toplam maliyet</th><th>Net kâr</th><th>Not</th><th>Detay</th><th></th></tr></thead>
@@ -296,14 +327,14 @@
         </div>
         <article class="panel" id="producedCostPanel">
           <div class="section-heading">
-            <div><p class="eyebrow">ÜRETİM</p><h2>Üretilen ürünlerin maliyet tablosu</h2><p class="muted">Bu tablo yalnızca stokta hazır mamul olarak bulunan, yani fiilen üretilmiş ürünleri gösterir. Hiç üretim yoksa tüm değerler 0'dır.</p></div>
+            <div><p class="eyebrow">ÜRETİM</p><h2>Üretilen ürünlerin maliyet tablosu</h2><p class="muted">Bu tablo üretim kayıtlarına göre fiilen üretilmiş ürünleri gösterir; satılıp stoğu bitmiş ürünler de dahildir. Hiç üretim yoksa tüm değerler 0'dır.</p></div>
             <span class="tag" id="producedCostTag">0 ürün</span>
           </div>
           <div class="table-wrap"><table>
             <thead><tr><th>Ürün</th><th>Stok adet</th><th>Birim maliyet</th><th>Toplam maliyet</th><th>Birim satış fiyatı</th><th>Birim kâr</th></tr></thead>
             <tbody id="producedCostRows"></tbody>
           </table></div>
-          <div id="producedCostEmpty" class="empty-state">Henüz hiçbir ürün üretilmedi. Stokta ürün olmadığı için üretim maliyeti 0.</div>
+          <div id="producedCostEmpty" class="empty-state">Henüz hiçbir ürün üretilmedi. Üretim kaydı olmadığı için üretim maliyeti 0.</div>
         </article>
       </section>
       <section class="page-section maintenance-page" id="maintenance">
@@ -512,6 +543,31 @@
       <div class="detail-modal-head"><div><p class="eyebrow">SATIŞ ARŞİVİ</p><h2 id="saleDetailTitle">Satışın fiyatlandırma detayları</h2></div><button class="modal-close" id="closeSaleDetail" type="button" aria-label="Kapat">×</button></div>
       <p id="saleDetailSubtitle" class="muted"></p>
       <div id="saleDetailContent"></div>
+    </section>
+  </div>
+  <div class="modal-backdrop" id="saleEditModal" hidden>
+    <section class="detail-modal sale-edit-modal" role="dialog" aria-modal="true" aria-labelledby="saleEditTitle">
+      <div class="detail-modal-head"><div><p class="eyebrow">SATIŞ DÜZENLE</p><h2 id="saleEditTitle">Satış içeriğini düzenle</h2></div><button class="modal-close" id="saleEditClose" type="button" aria-label="Kapat">×</button></div>
+      <p id="saleEditSubtitle" class="muted"></p>
+      <form id="saleEditForm" class="sales-form" novalidate>
+        <label class="field"><span>Müşteri adı</span><input id="seCustomer" type="text" maxlength="80" required></label>
+        <label class="field" id="seNameField"><span>Paket adı (isteğe bağlı)</span><input id="seName" type="text" maxlength="60"></label>
+        <label class="field" id="seProductField" hidden><span>Satılan ürün</span><select id="seProduct"></select></label>
+        <label class="field"><span id="seQtyLabel">Adet</span><input id="seQty" type="number" min="1" max="100000" step="1" value="1"></label>
+        <label class="field"><span id="sePriceLabel">Fiyat (TL)</span><input id="sePrice" type="number" min="0" max="10000000" step="0.01" value="0"></label>
+        <label class="field"><span>Satış tarihi</span><input id="seDate" type="date"></label>
+        <label class="field sale-note-field"><span>Not (isteğe bağlı)</span><input id="seNote" type="text" maxlength="120"></label>
+        <div class="pkg-items" id="seItemsBlock">
+          <div class="pkg-items-head"><strong>Paket içeriği</strong><span class="muted" id="seItemsHint"></span></div>
+          <div class="pkg-item-rows" id="seItemRows"></div>
+          <div><button type="button" class="btn btn-ghost" id="seAddItem">＋ Ürün ekle</button></div>
+        </div>
+        <div class="pkg-summary-grid" id="seSummary" aria-live="polite"></div>
+        <div class="sale-submit-group">
+          <button class="btn btn-ghost" id="seCancel" type="button">Vazgeç</button>
+          <button class="btn btn-primary sale-submit" id="seSave" type="submit">Düzenlemeyi kaydet</button>
+        </div>
+      </form>
     </section>
   </div>
   <div class="lightbox" id="photoLightbox" hidden role="dialog" aria-modal="true" aria-label="Fotoğraf görüntüleyici">
