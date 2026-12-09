@@ -269,15 +269,37 @@
           <div><label for="salesPeriod">Kayıt dönemi</label><select id="salesPeriod"><option value="week">Bu hafta</option><option value="month" selected>Bu ay</option><option value="all">Tüm kayıtlar</option></select></div>
           <span id="salesRange" class="muted"></span>
         </div>
-        <div class="sales-search" id="salesSearchBar" role="search" aria-label="Satış kayıtlarında ara">
-          <label class="field sales-search-main"><span>Ara (isim, müşteri, tarih veya fiyat)</span><input id="salesSearchText" type="search" maxlength="80" autocomplete="off" placeholder="Örn. Ahmet, başlangıç seti, 2026-12-05, 05.12.2026 veya 450"></label>
-          <label class="field"><span>Tarihten</span><input id="salesSearchFrom" type="date"></label>
-          <label class="field"><span>Tarihe kadar</span><input id="salesSearchTo" type="date"></label>
-          <label class="field"><span>En düşük fiyat (₺)</span><input id="salesSearchMin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></label>
-          <label class="field"><span>En yüksek fiyat (₺)</span><input id="salesSearchMax" type="number" min="0" step="0.01" inputmode="decimal" placeholder="∞"></label>
-          <div class="sales-search-foot"><span class="muted" id="salesSearchInfo"></span><button class="btn btn-ghost" id="salesSearchClear" type="button" hidden>Aramayı temizle</button></div>
+        <div class="sx" id="salesSearchBar" role="search" aria-label="Satış kayıtlarında ara">
+          <div class="sx-row">
+            <div class="sx-input">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+              <input id="salesSearchText" type="search" maxlength="80" autocomplete="off" placeholder="Satışlarda ara: isim, müşteri, tarih veya fiyat…" aria-label="Satış kayıtlarında ara" aria-describedby="salesSearchHint">
+              <button class="sx-reset" id="salesSearchReset" type="button" aria-label="Arama metnini temizle" title="Temizle (Esc)" hidden>×</button>
+            </div>
+            <button class="btn btn-ghost sx-toggle" id="salesFilterToggle" type="button" aria-expanded="false" aria-controls="salesFilterPanel"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filtreler<span class="sx-badge" id="salesFilterBadge" hidden>0</span></button>
+          </div>
+          <div class="sx-quick" role="group" aria-label="Hızlı tarih seçimi">
+            <span class="sx-quick-label">Tarih:</span>
+            <button type="button" data-sx-quick="today">Bugün</button>
+            <button type="button" data-sx-quick="week">Bu hafta</button>
+            <button type="button" data-sx-quick="month">Bu ay</button>
+            <button type="button" data-sx-quick="30">Son 30 gün</button>
+            <button type="button" data-sx-quick="all">Tümü</button>
+          </div>
+          <div class="sx-panel" id="salesFilterPanel" hidden>
+            <label class="field"><span>Başlangıç tarihi</span><input id="salesSearchFrom" type="date"></label>
+            <label class="field"><span>Bitiş tarihi</span><input id="salesSearchTo" type="date"></label>
+            <label class="field"><span>En düşük fiyat (₺)</span><input id="salesSearchMin" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0"></label>
+            <label class="field"><span>En yüksek fiyat (₺)</span><input id="salesSearchMax" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Sınırsız"></label>
+          </div>
+          <div class="sx-chips" id="salesSearchChips" hidden></div>
+          <div class="sx-foot">
+            <span class="sx-hint" id="salesSearchHint">İpucu: <b>Ahmet</b>, <b>başlangıç seti</b>, <b>05.12.2026</b> veya <b>450</b> yazabilirsin. <kbd>/</kbd> ile aramaya git.</span>
+            <span class="sx-status" id="salesSearchInfo" aria-live="polite"></span>
+            <button class="btn btn-ghost sx-clear" id="salesSearchClear" type="button" hidden>Tümünü temizle</button>
+          </div>
         </div>
-        <div class="bulk-toolbar" id="salesBulkToolbar" hidden><span id="salesBulkCount">0 satış seçildi</span><button class="btn btn-danger" id="salesBulkDelete" type="button">Seçilenleri sil</button><button class="btn btn-ghost" id="salesBulkClear" type="button">Seçimi temizle</button></div><div class="table-wrap"><table class="sales-table">
+        <div class="bulk-toolbar" id="salesBulkToolbar" hidden><span id="salesBulkCount">0 satış seçildi</span><button class="btn btn-danger" id="salesBulkDelete" type="button">Seçilenleri sil</button><button class="btn btn-ghost" id="salesBulkClear" type="button">Seçimi temizle</button></div><div class="table-wrap sales-table-wrap"><table class="sales-table">
           <thead><tr><th><input type="checkbox" id="salesSelectAll" aria-label="Tüm satışları seç"></th><th>Tarih</th><th>Müşteri</th><th>Ürün</th><th>Adet</th><th>Birim fiyat</th><th>Ciro</th><th>Birim maliyet</th><th>Toplam maliyet</th><th>Net kâr</th><th>Not</th><th>Detay</th><th></th></tr></thead>
           <tbody id="salesRows"></tbody>
         </table></div>

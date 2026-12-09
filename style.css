@@ -2847,3 +2847,111 @@ input.is-invalid:focus{outline:none}
 /* Envanter: renk başına site tarafından çizilen makara */
 .color-name.has-spool{display:inline-flex;align-items:center;gap:12px;font-weight:600}
 .spool{width:56px;height:56px;flex:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.25))}
+
+/* =========================================================
+   Hazır paket, satış arama, satış düzenleme ve buton boyutları
+   ========================================================= */
+/* Cari satış kaydet düğmesi, "Paket satışını kaydet" ile aynı boyutta. */
+.sale-submit-group .cari-sale-btn,
+.sale-submit-group .sale-submit,
+.sale-submit-group #rpCancelEdit{min-width:210px;min-height:44px;justify-content:center}
+.sale-submit-group .sale-submit{justify-self:auto;align-self:auto}
+.sale-submit-group .cari-sale-btn .icon{width:16px;height:16px}
+
+.ready-pkg-panel{margin-bottom:18px}
+.ready-pkg-panel .history-heading{margin-top:6px}
+.rp-form-info{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;padding-bottom:4px}
+.rp-form-info strong{font:600 13px var(--font-display);color:var(--text-strong)}
+.rp-form-info .muted{font-size:12px}
+.ready-pkg-panel .pkg-filter-row,.package-form .pkg-filter-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.ready-pkg-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-top:12px}
+.ready-pkg-card{
+  display:flex;flex-direction:column;gap:10px;padding:16px;
+  border:1px solid var(--line);border-radius:var(--r-lg);background:rgba(var(--ov),.025);
+  transition:border-color .18s ease,background .18s ease;
+}
+.ready-pkg-card:hover{border-color:rgba(var(--accent-rgb),.4);background:rgba(var(--accent-rgb),.05)}
+.ready-pkg-card.is-editing{border-color:rgba(var(--accent-rgb),.65)}
+.rp-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.rp-card-head strong{font:600 15px/1.3 var(--font-display);letter-spacing:-.02em;color:var(--text-strong);overflow-wrap:anywhere}
+.rp-card-head .tag{white-space:nowrap}
+.rp-items{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:12.5px;color:var(--text-2)}
+.rp-items li{display:flex;justify-content:space-between;gap:10px}
+.rp-items li.is-missing{color:var(--rose)}
+.rp-items b{font-weight:600;color:var(--text-strong);white-space:nowrap}
+.rp-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11.5px;color:var(--muted)}
+.rp-meta .is-short{color:var(--rose)}
+.rp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.rp-actions .btn{min-height:36px;padding:0 14px;font-size:12.5px}
+
+/* Satış düzenleme penceresi */
+.sale-edit-modal{width:min(820px,100%)}
+.sale-edit-modal .sales-form{grid-template-columns:repeat(2,minmax(0,1fr));margin:16px 0 0}
+.sale-edit-modal .sales-form[hidden],.sale-edit-modal .field[hidden]{display:none}
+.sale-edit-modal .pkg-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sale-actions .edit-btn{border-color:rgba(var(--accent-rgb),.35)}
+
+@media(max-width:640px){
+  .sale-submit-group .cari-sale-btn,.sale-submit-group .sale-submit,.sale-submit-group #rpCancelEdit{width:100%;min-width:0}
+  .sale-edit-modal .sales-form,.ready-pkg-panel .pkg-filter-row,.package-form .pkg-filter-row{grid-template-columns:1fr}
+  .sale-edit-modal .pkg-summary-grid{grid-template-columns:1fr}
+  .ready-pkg-list{grid-template-columns:1fr}
+}
+#rpCancelEdit[hidden],#salesSearchClear[hidden]{display:none!important}
+
+/* ---------- Satış arama (v2) ---------- */
+.sx{display:grid;gap:12px;padding:14px;margin:0 0 14px;border:1px solid var(--line);border-radius:var(--r-lg);background:rgba(var(--ov),.02);transition:border-color .18s ease}
+.sx.is-active{border-color:rgba(var(--accent-rgb),.5)}
+.sx-row{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+.sx-input{position:relative;flex:1 1 300px;min-width:0}
+.sx-input>.icon{position:absolute;left:14px;top:50%;width:17px;height:17px;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.sx-input input{
+  display:block;width:100%;min-width:0;min-height:46px;padding:0 44px 0 42px;
+  border:1px solid var(--line);border-radius:var(--r-md);background:rgba(var(--ink),.6);
+  color:var(--text);font:400 14px var(--font-ui);outline:none;
+  transition:border-color .18s ease,box-shadow .18s ease;
+}
+.sx-input input:hover{border-color:var(--line-strong)}
+.sx-input input:focus{border-color:rgba(var(--accent-rgb),.6);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.14)}
+.sx-input input::placeholder{color:var(--muted-2)}
+.sx-input input::-webkit-search-cancel-button{display:none}
+.sx-reset{position:absolute;right:9px;top:50%;width:28px;height:28px;transform:translateY(-50%);border:0;border-radius:50%;background:rgba(var(--ov),.1);color:var(--text-2);font-size:18px;line-height:1;cursor:pointer}
+.sx-reset:hover{background:rgba(var(--ov),.2);color:var(--text-strong)}
+.sx-toggle{min-height:46px;padding:0 16px;gap:8px}
+.sx-toggle .icon{width:16px;height:16px}
+.sx-toggle[aria-expanded="true"]{border-color:rgba(var(--accent-rgb),.5);background:rgba(var(--accent-rgb),.1);color:var(--text-strong)}
+.sx-badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--amber);color:#111;font:700 11px var(--font-ui)}
+.sx-quick{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sx-quick-label{margin-right:2px;font-size:12px;color:var(--muted)}
+.sx-quick button{min-height:32px;padding:0 13px;border:1px solid var(--line);border-radius:99px;background:transparent;color:var(--text-2);font:600 12px var(--font-ui);cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease}
+.sx-quick button:hover{border-color:var(--line-strong);color:var(--text-strong)}
+.sx-quick button.active{background:rgba(var(--accent-rgb),.16);border-color:rgba(var(--accent-rgb),.5);color:var(--text-strong)}
+.sx-panel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding-top:2px}
+.sx-panel[hidden]{display:none}
+.sx-panel .field>span{display:block;margin-bottom:6px;font-size:11.5px;color:var(--text-2)}
+.sx-panel input{display:block;width:100%;min-width:0;min-height:42px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:rgba(var(--ink),.6);color:var(--text);font:400 13px var(--font-ui);outline:none}
+.sx-panel input:focus{border-color:rgba(var(--accent-rgb),.55);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.12)}
+.sx-chips{display:flex;flex-wrap:wrap;gap:8px}
+.sx-chips[hidden]{display:none}
+.sx-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 5px 4px 12px;border:1px solid rgba(var(--accent-rgb),.4);border-radius:99px;background:rgba(var(--accent-rgb),.12);color:var(--text-strong);font:600 12px var(--font-ui)}
+.sx-chip button{display:grid;place-items:center;width:20px;height:20px;border:0;border-radius:50%;background:rgba(var(--ov),.14);color:inherit;font-size:14px;line-height:1;cursor:pointer}
+.sx-chip button:hover{background:rgba(var(--ov),.28)}
+.sx-foot{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}
+.sx-hint{flex:1 1 280px;font-size:11.5px;color:var(--muted-2)}
+.sx-hint b{color:var(--text-2);font-weight:600}
+.sx-hint kbd{padding:1px 6px;border:1px solid var(--line-strong);border-radius:5px;font:600 11px var(--font-mono)}
+.sx-status{font-size:12.5px;font-weight:600;color:var(--text-strong)}
+.sx-clear{min-height:34px;padding:0 14px;font-size:12.5px}
+.sx-clear[hidden]{display:none!important}
+@media(max-width:900px){.sx-panel{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.sx-panel{grid-template-columns:1fr}.sx-toggle{flex:1}}
+
+/* Satış tablosu: kendi yüksekliğinde kayar; yatay kaydırma çubuğu ekranda kalır, başlık sabittir.
+   Sağa kaydırmak için listenin en altına inmek gerekmez. */
+@media (min-width:769px){
+  #sales .sales-table-wrap{max-height:max(340px,calc(100vh - 220px));overflow:auto;overscroll-behavior-x:contain;scrollbar-gutter:stable}
+  #sales .sales-table-wrap thead th{position:sticky;top:0;z-index:3;background:var(--solid);box-shadow:0 1px 0 var(--line-strong)}
+  #sales .sales-table-wrap::-webkit-scrollbar{height:12px;width:12px}
+  #sales .sales-table-wrap::-webkit-scrollbar-thumb{background:rgba(var(--ov),.22);border-radius:8px;border:3px solid transparent;background-clip:content-box}
+  #sales .sales-table-wrap::-webkit-scrollbar-thumb:hover{background:rgba(var(--ov),.38);background-clip:content-box}
+}

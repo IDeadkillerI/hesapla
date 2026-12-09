@@ -5843,15 +5843,46 @@ function searchSalesAll() {
 function visibleSalesRecords(periodRecords) {
   return salesSearchActive() ? searchSalesAll() : (periodRecords || filteredSales().records);
 }
+function sxISO(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+function sxTR(iso) { return String(iso || '').split('-').reverse().join('.'); }
+function sxQuickRange(key) {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const from = new Date(t);
+  if (key === 'all') return {from: '', to: ''};
+  if (key === 'week') from.setDate(t.getDate() - ((t.getDay() + 6) % 7));
+  else if (key === 'month') from.setDate(1);
+  else if (key === '30') from.setDate(t.getDate() - 29);
+  return {from: sxISO(from), to: sxISO(t)};
+}
 function updateSalesSearchInfo(count) {
   const active = salesSearchActive();
-  if ($('salesSearchInfo')) $('salesSearchInfo').textContent = active ? `${fmt(count, 0)} kayıt bulundu · arama tüm dönemlerde yapılır (üstteki kartlar seçili döneme göre kalır)` : '';
+  const qText = SALES_SEARCH.q.trim();
+  const dateOn = Boolean(SALES_SEARCH.from || SALES_SEARCH.to);
+  const priceOn = SALES_SEARCH.min !== '' || SALES_SEARCH.max !== '';
+  const chips = [];
+  if (qText) chips.push(['q', `“${esc(qText)}”`]);
+  if (dateOn) chips.push(['date', `Tarih: ${SALES_SEARCH.from ? sxTR(SALES_SEARCH.from) : '…'} – ${SALES_SEARCH.to ? sxTR(SALES_SEARCH.to) : '…'}`]);
+  if (priceOn) chips.push(['price', `Fiyat: ${SALES_SEARCH.min !== '' ? money(SALES_SEARCH.min) : '…'} – ${SALES_SEARCH.max !== '' ? money(SALES_SEARCH.max) : '…'}`]);
+  const box = $('salesSearchChips');
+  if (box) {
+    box.hidden = !chips.length;
+    box.innerHTML = chips.map(([key, label]) => `<span class="sx-chip">${label}<button type="button" data-sx-clear="${key}" aria-label="Bu filtreyi kaldır" title="Kaldır">×</button></span>`).join('');
+  }
+  const info = $('salesSearchInfo');
+  if (info) info.textContent = active ? `${fmt(count, 0)} kayıt bulundu · tüm dönemlerde aranıyor` : '';
   if ($('salesSearchClear')) $('salesSearchClear').hidden = !active;
+  if ($('salesSearchReset')) $('salesSearchReset').hidden = !qText;
   if ($('salesSearchBar')) $('salesSearchBar').classList.toggle('is-active', active);
+  const badge = $('salesFilterBadge'), n = (dateOn ? 1 : 0) + (priceOn ? 1 : 0);
+  if (badge) { badge.hidden = !n; badge.textContent = n; }
+  document.querySelectorAll('[data-sx-quick]').forEach(btn => {
+    const r = sxQuickRange(btn.dataset.sxQuick);
+    btn.classList.toggle('active', (r.from || r.to || dateOn) ? (r.from === SALES_SEARCH.from && r.to === SALES_SEARCH.to) : false);
+  });
   const empty = $('salesEmpty');
   if (empty) {
     if (!empty.dataset.defaultText) empty.dataset.defaultText = empty.textContent;
-    empty.textContent = active ? 'Aramana uyan satış kaydı bulunamadı.' : empty.dataset.defaultText;
+    empty.textContent = active ? 'Aramana uyan satış kaydı bulunamadı. Filtreleri değiştirmeyi veya “Tümünü temizle” düğmesini dene.' : empty.dataset.defaultText;
   }
 }
 function initSalesSearchUi() {
@@ -5866,12 +5897,48 @@ function initSalesSearchUi() {
     SALES_SEARCH.max = $('salesSearchMax').value;
     renderSales();
   };
-  bar.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(read, 180); });
-  bar.addEventListener('change', () => { clearTimeout(timer); read(); });
-  $('salesSearchText').addEventListener('keydown', event => { if (event.key === 'Enter') event.preventDefault(); });
-  $('salesSearchClear').addEventListener('click', () => {
-    ['salesSearchText', 'salesSearchFrom', 'salesSearchTo', 'salesSearchMin', 'salesSearchMax'].forEach(id => { $(id).value = ''; });
-    read();
+  const setField = (id, value) => { $(id).value = value; };
+  $('salesSearchText').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(read, 160); });
+  $('salesSearchText').addEventListener('keydown', event => {
+    if (event.key === 'Enter') event.preventDefault();
+    if (event.key === 'Escape' && $('salesSearchText').value) { event.preventDefault(); setField('salesSearchText', ''); read(); }
+  });
+  ['salesSearchFrom', 'salesSearchTo', 'salesSearchMin', 'salesSearchMax'].forEach(id => {
+    $(id).addEventListener('change', read);
+    if (id.includes('Min') || id.includes('Max')) $(id).addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(read, 250); });
+  });
+  $('salesFilterToggle').addEventListener('click', () => {
+    const panel = $('salesFilterPanel'), open = panel.hidden;
+    panel.hidden = !open;
+    $('salesFilterToggle').setAttribute('aria-expanded', String(open));
+    if (open) $('salesSearchFrom').focus({preventScroll: true});
+  });
+  bar.addEventListener('click', event => {
+    const quick = event.target.closest('[data-sx-quick]');
+    if (quick) {
+      const r = quick.dataset.sxQuick === 'today' ? {from: sxISO(new Date()), to: sxISO(new Date())} : sxQuickRange(quick.dataset.sxQuick);
+      setField('salesSearchFrom', r.from); setField('salesSearchTo', r.to); read(); return;
+    }
+    const chip = event.target.closest('[data-sx-clear]');
+    if (chip) {
+      const key = chip.dataset.sxClear;
+      if (key === 'q') setField('salesSearchText', '');
+      if (key === 'date') { setField('salesSearchFrom', ''); setField('salesSearchTo', ''); }
+      if (key === 'price') { setField('salesSearchMin', ''); setField('salesSearchMax', ''); }
+      read(); return;
+    }
+    if (event.target.closest('#salesSearchReset')) { setField('salesSearchText', ''); read(); $('salesSearchText').focus(); return; }
+    if (event.target.closest('#salesSearchClear')) {
+      ['salesSearchText', 'salesSearchFrom', 'salesSearchTo', 'salesSearchMin', 'salesSearchMax'].forEach(id => setField(id, ''));
+      read(); $('salesSearchText').focus();
+    }
+  });
+  // "/" tuşu, yazı alanında değilken aramaya odaklanır.
+  document.addEventListener('keydown', event => {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (/^(input|textarea|select)$/i.test(event.target.tagName) || event.target.isContentEditable) return;
+    if (typeof isPageActive === 'function' && !isPageActive('sales')) return;
+    event.preventDefault();
     $('salesSearchText').focus();
   });
 }
