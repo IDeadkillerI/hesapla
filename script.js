@@ -4658,7 +4658,6 @@ function renderPackageRows() {
   wrap.innerHTML = PKG.items.map((item, i) => `<div class="pkg-item-row" data-pkg-row="${i}">
     <select data-pkg-field="productId" aria-label="Pakete dahil ürün">${optionsFor(item.productId)}</select>
     <input type="number" min="1" max="100000" step="1" value="${Number(item.qty) || 0}" data-pkg-field="qty" aria-label="Ürün adedi">
-    <span class="pkg-line-cost" data-pkg-cost="${i}">—</span>
     <button class="delete-btn" type="button" data-pkg-remove="${i}" title="Satırı kaldır" aria-label="Satırı kaldır">×</button>
   </div>`).join('');
   wrap.querySelectorAll('select').forEach((select, i) => {
@@ -4671,18 +4670,14 @@ function updatePackageSummary() {
   const box = $('pkgSummary');
   if (!box) return;
   const c = pkgCompute();
-  document.querySelectorAll('[data-pkg-cost]').forEach(el => {
-    const l = c.lines[Number(el.dataset.pkgCost)];
-    el.textContent = l && l.p && l.qty > 0 ? `${money(l.unitCost)} × ${fmt(l.qty, 0)} = ${money(l.lineCost)}` : '—';
-  });
+  // Müşteri ekranda görebileceği için paket maliyeti ve net kâr bu formda GÖSTERİLMEZ.
+  // Maliyet/kâr yine hesaplanır ve satış kaydıyla birlikte saklanır; Satış Kayıtları sayfasında görünür.
   const valid = c.lines.filter(l => l.p && l.qty > 0);
   const unitCount = valid.reduce((sum, l) => sum + l.qty, 0);
-  const good = c.profit >= 0;
   box.innerHTML = `
-    <article><span>Paket maliyeti</span><strong>${money(c.cost)}</strong><small>${fmt(valid.length, 0)} kalem · ${fmt(unitCount, 0)} ürün</small></article>
+    <article><span>Paket içeriği</span><strong>${fmt(valid.length, 0)} kalem</strong><small>${fmt(unitCount, 0)} ürün / paket</small></article>
     <article><span>Paket satış fiyatı</span><strong>${money(c.price)}</strong><small>1 paket için</small></article>
-    <article class="${good ? 'is-profit' : 'is-loss'}"><span>Net kâr / paket</span><strong class="${good ? 'profit-positive' : 'profit-negative'}">${money(c.profit)}</strong><small>Kâr marjı %${fmt(c.margin, 1)}</small></article>
-    <article><span>Toplam (${fmt(c.pq, 0)} paket)</span><strong class="${c.totalProfit >= 0 ? 'profit-positive' : 'profit-negative'}">${money(c.totalProfit)}</strong><small>Ciro ${money(c.revenue)} · maliyet ${money(c.totalCost)}</small></article>`;
+    <article><span>Toplam tutar (${fmt(c.pq, 0)} paket)</span><strong>${money(c.revenue)}</strong><small>Satış tutarı</small></article>`;
   const suggest = $('pkgSuggest');
   if (suggest) suggest.innerHTML = c.listPrice > 0
     ? `Ürünlerin tekil satış fiyatları toplamı: <strong>${money(c.listPrice)}</strong> <button type="button" class="link-btn" data-pkg-apply-list>Paket fiyatı olarak kullan</button>`
