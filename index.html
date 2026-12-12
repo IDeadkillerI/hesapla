@@ -34,6 +34,10 @@
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>
           <span>Ürünler &amp; Maliyetler</span>
         </a>
+        <a href="#newsale" data-page="newsale">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg>
+          <span>Yeni Satış Gir</span>
+        </a>
         <a href="#sales" data-page="sales">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9.5 8h5M9.5 11.5h5"/></svg>
           <span>Satış Kayıtları</span>
@@ -168,8 +172,8 @@
 
       </section>
 
-      <section class="page-section panel sales-panel" id="sales">
-        <div class="section-heading"><div><p class="eyebrow">03 / SATIŞ TAKİBİ</p><h2>Satış kaydı ekle</h2><p class="muted">Her satış ayrı kaydedilir; satış yalnızca ürünün hazır mamul stoğundan düşer. Kayıt anındaki birim maliyet saklandığı için geçmiş kâr hesabı sonradan değişmez.</p></div><span class="tag">Otomatik kaydetme</span></div>
+      <section class="page-section panel sales-panel" id="newsale">
+        <div class="section-heading"><div><p class="eyebrow">03 / YENİ SATIŞ</p><h2>Yeni satış gir</h2><p class="muted">Müşterinin yanında hızlıca kayıt gir; geçmiş satışlar bu ekranda görünmez. Satış yalnızca ürünün hazır mamul stoğundan düşer. Kayıt anındaki birim maliyet saklandığı için geçmiş kâr hesabı sonradan değişmez.</p></div><span class="tag">Otomatik kaydetme</span></div>
         <div class="sale-mode" role="tablist" aria-label="Satış türü">
           <button type="button" class="sale-mode-btn active" role="tab" aria-selected="true" data-sale-mode="single">Tekli satış</button>
           <button type="button" class="sale-mode-btn" role="tab" aria-selected="false" data-sale-mode="package" id="addPackageSale"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>Paket Satış Ekle</button>
@@ -230,6 +234,10 @@
           <div class="ready-pkg-list" id="readyPkgList"></div>
           <div id="readyPkgEmpty" class="empty-state">Henüz hazır paket yok. Yukarıdan ürünleri seçip bir isimle kaydet.</div>
         </div>
+      </section>
+
+      <section class="page-section panel sales-panel" id="sales">
+        <div class="section-heading"><div><p class="eyebrow">03 / SATIŞ TAKİBİ</p><h2>Satış kayıtları</h2><p class="muted">Geçmiş satışlar, ciro ve net kâr burada listelenir. Yeni satış girmek için soldaki “Yeni Satış Gir” menüsünü kullan.</p></div><span class="tag">Otomatik kaydetme</span></div>
         <div class="sales-stats">
           <article><span>Satış adedi</span><strong id="salesUnits">0</strong></article>
           <article><span>Toplam ciro</span><strong id="salesRevenue">₺0,00</strong></article>
@@ -303,7 +311,7 @@
           <thead><tr><th><input type="checkbox" id="salesSelectAll" aria-label="Tüm satışları seç"></th><th>Tarih</th><th>Müşteri</th><th>Ürün</th><th>Adet</th><th>Birim fiyat</th><th>Ciro</th><th>Birim maliyet</th><th>Toplam maliyet</th><th>Net kâr</th><th>Not</th><th>Detay</th><th></th></tr></thead>
           <tbody id="salesRows"></tbody>
         </table></div>
-        <div id="salesEmpty" class="empty-state">Henüz satış kaydı yok. İlk satışını yukarıdaki formdan ekleyebilirsin.</div>
+        <div id="salesEmpty" class="empty-state">Henüz satış kaydı yok. İlk satışını soldaki “Yeni Satış Gir” menüsünden ekleyebilirsin.</div>
         <div class="history-heading"><div><h3>Maliyet değişim geçmişi</h3><p class="muted">Filament, elektrik, çakmak ve diğer parametrelerin hangi tarihte değiştiğini gösterir.</p></div><span class="tag">Buluta otomatik kayıt</span></div>
         <div class="table-wrap"><table class="history-table"><thead><tr><th>Tarih / saat</th><th>Değişen değer</th><th>Önceki değer</th><th>Yeni değer</th><th>İşlem</th></tr></thead><tbody id="costHistoryRows"></tbody></table></div>
         <div id="historyEmpty" class="empty-state">Henüz maliyet değişikliği kaydedilmedi. Bir parametreyi değiştirip alandan çıktığında geçmişe eklenir.</div>

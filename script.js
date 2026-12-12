@@ -5075,6 +5075,7 @@ async function openRepackageSale(saleId) {
     confirmText: 'Formu doldur'
   });
   if (!ok) return;
+  if (!isPageActive('newsale')) { showPage('newsale'); history.replaceState(null, '', '#newsale'); }
   if (!isPackage) {
     const product = productById(sale.productId);
     if (!product) { toast('Bu satıştaki ürün silinmiş; tekrar satış formu doldurulamadı.', 'warning'); return; }
@@ -6292,4 +6293,4 @@ renderInventory();
 initUi();
 initFirebase();
 const initialPage = location.hash.slice(1);
-showPage(['production','sales','inventory','analysis','maintenance','settings'].includes(initialPage) ? initialPage : 'production');
+showPage(['production','newsale','sales','inventory','analysis','maintenance','settings'].includes(initialPage) ? initialPage : 'production');
