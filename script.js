@@ -4336,7 +4336,7 @@ function makeProductPhotoTransparent(id) {
  * değerler akıcı biçimde yeni duruma geçer; sayfaya her girişte sıfırdan büyür.
  * ========================================================= */
 const SC = {
-  type:'bar', range:'day', hidden:new Set(),
+  type:'line', range:'day', hidden:new Set(),
   buckets:[], from:null, to:null, cur:null, sig:'',
   raf:0, animating:false, layout:null
 };
