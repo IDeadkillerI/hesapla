@@ -6293,4 +6293,7 @@ renderInventory();
 initUi();
 initFirebase();
 const initialPage = location.hash.slice(1);
-showPage(['production','newsale','sales','inventory','analysis','maintenance','settings'].includes(initialPage) ? initialPage : 'production');
+// Telefonda (ekran ≤ 767px) adres çubuğunda özel bir sayfa yoksa açılış paneli "Yeni Satış Gir" olur; masaüstünde değişmez.
+const isPhoneView = !!(window.matchMedia && window.matchMedia('(max-width: 767px)').matches);
+const validPages = ['production','newsale','sales','inventory','analysis','maintenance','settings'];
+showPage(validPages.includes(initialPage) ? initialPage : (isPhoneView ? 'newsale' : 'production'));
