@@ -18,7 +18,7 @@
       if(localStorage.getItem('pc_sidebar')==='collapsed')document.documentElement.setAttribute('data-sb','collapsed');
     }catch(e){document.documentElement.setAttribute('data-theme','dark')}})();
   </script>
-  <link rel="stylesheet" href="style.css?v=20261206-1">
+  <link rel="stylesheet" href="style.css?v=20261212-1">
 </head>
 <body class="auth-locked">
   <div class="app-shell">
@@ -190,6 +190,10 @@
           <label class="field sale-note-field"><span>Not (isteğe bağlı)</span><input id="saleNote" type="text" maxlength="120" placeholder="Örn. Instagram siparişi"></label>
           <button class="btn btn-primary sale-submit" type="submit"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Satışı kaydet</button>
         </form>
+        <section class="pkg-suggest" id="pkgSuggested" aria-label="Önerilen paketler" hidden>
+          <div class="pkg-suggest-head"><strong>Önerilen paketler</strong><span class="muted">En son oluşturulan 5 hazır paket</span></div>
+          <div class="pkg-suggest-list" id="pkgSuggestedList"></div>
+        </section>
         <form id="packageForm" class="sales-form package-form" hidden novalidate>
           <label class="field"><span>Müşteri adı</span><input id="pkgCustomer" type="text" maxlength="80" required placeholder="Örn. Ahmet Yılmaz"></label>
           <label class="field"><span>Paket adı (isteğe bağlı)</span><input id="pkgName" type="text" maxlength="60" placeholder="Örn. Başlangıç seti"></label>
@@ -231,8 +235,13 @@
             </div>
           </form>
           <div class="history-heading"><div><h3>Kayıtlı hazır paketler</h3><p class="muted">“Satışa ekle” paketin tüm ürünlerini Paket Satış Ekle sekmesine aktarır.</p></div><span class="tag" id="rpCount">0 paket</span></div>
+          <div class="rp-search" role="search">
+            <div class="searchbox"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg><input id="rpListSearch" type="search" maxlength="60" autocomplete="off" placeholder="Hazır paketlerde ara: paket adı veya ürün adı…" aria-label="Kayıtlı hazır paketlerde ara"></div>
+            <span class="muted" id="rpSearchInfo" aria-live="polite"></span>
+          </div>
           <div class="ready-pkg-list" id="readyPkgList"></div>
           <div id="readyPkgEmpty" class="empty-state">Henüz hazır paket yok. Yukarıdan ürünleri seçip bir isimle kaydet.</div>
+          <div id="readyPkgNoMatch" class="empty-state" style="display:none">Aramana uyan hazır paket bulunamadı.</div>
         </div>
       </section>
 

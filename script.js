@@ -4713,6 +4713,7 @@ function setSaleMode(mode) {
   syncSlidingPills();
   if (pkgOn) syncPackageProducts();
   if (rpOn) { renderReadyPackageRows(); renderReadyPackages(); }
+  renderSuggestedPackages();
 }
 function showCariDateError() {
   const modal = $('cariErrorModal');
@@ -5706,13 +5707,53 @@ async function useReadyPackageForSale(id) {
     ? `Paket içeriği forma aktarıldı. Silinmiş ürünler çıkarıldı: ${missing.join(', ')}. Müşteri adı ve fiyatı girip kaydet.`
     : 'Paket içeriği forma aktarıldı. Müşteri adı ve paket fiyatını girip kaydet.', 'info', {title: 'Hazır paket satışa eklendi', duration: 6500});
 }
+// Hazır paket listesi arama durumu (paket adı veya içindeki ürün adı).
+const RP_SEARCH = {q: ''};
+function readyPackageMatches(pkg, q) {
+  const tokens = searchKey(q).split(' ').filter(Boolean);
+  if (!tokens.length) return true;
+  const names = readyPackageItemsOf(pkg).map(item => { const p = rpResolveProduct(item); return (p && p.name) || item.name || ''; });
+  const hay = searchKey([pkg.name || '', ...names].join(' '));
+  return tokens.every(t => hay.includes(t));
+}
+// Paket Satış Ekle formunun üstündeki "Önerilen paketler": createdAt'e göre en yeni 5 hazır paket.
+function renderSuggestedPackages() {
+  const box = $('pkgSuggested'), list = $('pkgSuggestedList');
+  if (!box || !list) return;
+  const recent = readyPackages.slice()
+    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0) || String(a.name || '').localeCompare(String(b.name || ''), 'tr'))
+    .slice(0, 5);
+  const pkgForm = $('packageForm');
+  box.hidden = !recent.length || !pkgForm || pkgForm.hidden;
+  if (!recent.length) { list.innerHTML = ''; return; }
+  list.innerHTML = recent.map(pkg => {
+    const items = readyPackageItemsOf(pkg);
+    let maxPackages = Infinity, units = 0;
+    items.forEach(item => {
+      units += item.qty;
+      const p = rpResolveProduct(item);
+      maxPackages = p ? Math.min(maxPackages, Math.floor(readyStockOf(p) / item.qty)) : 0;
+    });
+    if (!Number.isFinite(maxPackages)) maxPackages = 0;
+    return `<button type="button" class="pkg-suggest-card" data-rp-use="${esc(pkg.id)}" title="Paket içeriğini forma aktar">
+      <strong>${esc(pkg.name || 'İsimsiz paket')}</strong>
+      <span>${fmt(items.length, 0)} kalem · ${fmt(units, 0)} ürün</span>
+      <em class="${maxPackages < 1 ? 'is-short' : ''}">Hazır stokla ${fmt(maxPackages, 0)} paket</em>
+    </button>`;
+  }).join('');
+}
 function renderReadyPackages() {
+  renderSuggestedPackages();
   const list = $('readyPkgList'), panel = $('readyPackagePanel');
   if (!list || !panel || panel.hidden) return;
   const x = params();
+  const shown = readyPackages.filter(pkg => readyPackageMatches(pkg, RP_SEARCH.q));
+  const searching = Boolean(searchKey(RP_SEARCH.q));
   $('rpCount').textContent = `${readyPackages.length} paket`;
   $('readyPkgEmpty').style.display = readyPackages.length ? 'none' : 'block';
-  list.innerHTML = readyPackages.map(pkg => {
+  if ($('readyPkgNoMatch')) $('readyPkgNoMatch').style.display = (readyPackages.length && !shown.length) ? 'block' : 'none';
+  if ($('rpSearchInfo')) $('rpSearchInfo').textContent = searching && readyPackages.length ? `${shown.length} / ${readyPackages.length} paket gösteriliyor` : '';
+  list.innerHTML = shown.map(pkg => {
     const items = readyPackageItemsOf(pkg);
     let cost = 0, listPrice = 0, maxPackages = Infinity, missing = 0, units = 0;
     const lis = items.map(item => {
@@ -5775,6 +5816,19 @@ function initReadyPackageUi() {
       return;
     }
     if (event.target.closest('#rpCancelEdit')) resetReadyPackageForm();
+  });
+  const rpSearch = $('rpListSearch');
+  if (rpSearch) {
+    rpSearch.addEventListener('input', () => { RP_SEARCH.q = rpSearch.value; renderReadyPackages(); });
+    rpSearch.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && rpSearch.value) { rpSearch.value = ''; RP_SEARCH.q = ''; renderReadyPackages(); }
+      if (event.key === 'Enter') event.preventDefault();
+    });
+  }
+  const suggested = $('pkgSuggestedList');
+  if (suggested) suggested.addEventListener('click', event => {
+    const use = event.target.closest('[data-rp-use]');
+    if (use) useReadyPackageForSale(use.dataset.rpUse);
   });
   $('readyPkgList').addEventListener('click', event => {
     const use = event.target.closest('[data-rp-use]');

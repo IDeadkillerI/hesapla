@@ -2955,3 +2955,22 @@ input.is-invalid:focus{outline:none}
   #sales .sales-table-wrap::-webkit-scrollbar-thumb{background:rgba(var(--ov),.22);border-radius:8px;border:3px solid transparent;background-clip:content-box}
   #sales .sales-table-wrap::-webkit-scrollbar-thumb:hover{background:rgba(var(--ov),.38);background-clip:content-box}
 }
+
+/* Hazır paket arama + önerilen paketler */
+.rp-search{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin:4px 0 6px}
+.rp-search .searchbox{flex:1 1 320px;max-width:520px}
+.rp-search .muted{font-size:12px}
+.pkg-suggest{margin:0 0 16px;padding:14px;border:1px solid var(--line);border-radius:var(--r-lg);background:rgba(var(--ov),.025)}
+.pkg-suggest[hidden]{display:none}
+.pkg-suggest-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:10px}
+.pkg-suggest-head strong{font:600 14px var(--font-display);letter-spacing:-.02em;color:var(--text-strong)}
+.pkg-suggest-head .muted{font-size:12px}
+.pkg-suggest-list{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x proximity}
+.pkg-suggest-card{flex:0 0 auto;min-width:190px;max-width:240px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;text-align:left;cursor:pointer;scroll-snap-align:start;
+  font:inherit;color:var(--text-2);border:1px solid var(--line);border-radius:var(--r-lg);background:rgba(var(--ov),.03);transition:border-color .18s ease,background .18s ease}
+.pkg-suggest-card:hover,.pkg-suggest-card:focus-visible{border-color:rgba(var(--accent-rgb),.55);background:rgba(var(--accent-rgb),.07);outline:none}
+.pkg-suggest-card strong{font:600 13.5px/1.3 var(--font-display);color:var(--text-strong);overflow-wrap:anywhere}
+.pkg-suggest-card span{font-size:12px;color:var(--muted)}
+.pkg-suggest-card em{font-style:normal;font-size:11.5px;color:var(--accent,var(--text-2))}
+.pkg-suggest-card em.is-short{color:var(--rose)}
+@media (max-width:640px){.pkg-suggest-card{min-width:170px}.rp-search .searchbox{max-width:none}}
